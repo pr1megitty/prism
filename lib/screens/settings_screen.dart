@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+
+import '../api/jellyfin_api.dart';
+import '../settings.dart';
+import '../theme.dart';
+import 'login_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  static const Map<String, String> _langs = {
+    '': 'Automatic',
+    'eng': 'English',
+    'jpn': 'Japanese',
+    'ben': 'Bengali',
+    'hin': 'Hindi',
+    'kor': 'Korean',
+    'spa': 'Spanish',
+    'fre': 'French',
+  };
+  static const Map<String, String> _subLangs = {..._langs, 'off': 'Off'};
+  static const Map<int, String> _buffers = {
+    64: '64 MB',
+    128: '128 MB',
+    256: '256 MB',
+    512: '512 MB',
+  };
+
+  void _changed(VoidCallback fn) {
+    setState(fn);
+    settings.save();
+  }
+
+  Widget _section(String title, List<Widget> children) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      rows.add(children[i]);
+      if (i != children.length - 1) {
+        rows.add(const Divider(height: 1, indent: 16, color: Colors.white10));
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(title.toUpperCase(),
+                style: const TextStyle(
+                    color: kAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4)),
+          ),
+          Container(
+            decoration: BoxDecoration(
+                color: kSurface, borderRadius: BorderRadius.circular(16)),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: rows),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dropdown<T>(T value, Map<T, String> items, ValueChanged<T> onChanged) {
+    return DropdownButton<T>(
+      value: value,
+      underline: const SizedBox(),
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem<T>(value: e.key, child: Text(e.value)),
+      ],
+      onChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    );
+  }
+
+  Future<void> _signOut() async {
+    await api.logout();
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (r) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Text('Settings', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+          ),
+          _section('Playback', [
+            SwitchListTile(
+              title: const Text('Hardware decoding'),
+              subtitle: const Text('Use the GPU when the device supports the codec'),
+              value: settings.hardwareDecoding,
+              onChanged: (v) => _changed(() => settings.hardwareDecoding = v),
+            ),
+            ListTile(
+              title: const Text('Network buffer'),
+              subtitle: const Text('More buffer helps on slow or unstable connections'),
+              trailing: _dropdown<int>(settings.bufferMb, _buffers,
+                  (v) => _changed(() => settings.bufferMb = v)),
+            ),
+            SwitchListTile(
+              title: const Text('Skip intro / recap buttons'),
+              subtitle: const Text('Needs markers from a server plugin such as Intro Skipper'),
+              value: settings.skipButtons,
+              onChanged: (v) => _changed(() => settings.skipButtons = v),
+            ),
+          ]),
+          _section('Audio and subtitles', [
+            ListTile(
+              title: const Text('Preferred audio language'),
+              trailing: _dropdown<String>(settings.audioLang, _langs,
+                  (v) => _changed(() => settings.audioLang = v)),
+            ),
+            ListTile(
+              title: const Text('Preferred subtitle language'),
+              trailing: _dropdown<String>(settings.subLang, _subLangs,
+                  (v) => _changed(() => settings.subLang = v)),
+            ),
+            ListTile(
+              title: Text('Subtitle size  ·  ${(settings.subScale * 100).round()}%'),
+              subtitle: Slider(
+                value: settings.subScale,
+                min: 0.6,
+                max: 2.0,
+                divisions: 14,
+                label: '${(settings.subScale * 100).round()}%',
+                onChanged: (v) => setState(() => settings.subScale = v),
+                onChangeEnd: (_) => settings.save(),
+              ),
+            ),
+          ]),
+          _section('Advanced', [
+            SwitchListTile(
+              title: const Text('Show playback diagnostics'),
+              subtitle: const Text('Decoder, buffer and error info on the player (key D)'),
+              value: settings.showDiagnostics,
+              onChanged: (v) => _changed(() => settings.showDiagnostics = v),
+            ),
+          ]),
+          _section('Account', [
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(api.userName ?? ''),
+              subtitle: Text(api.server),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: _signOut,
+            ),
+          ]),
+          _section('About', [
+            const ListTile(
+              title: Text('Prism 0.2'),
+              subtitle: Text('Direct play only. Prism never asks your server to transcode.'),
+            ),
+          ]),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: Text('Playback settings apply the next time you open a video.',
+                style: TextStyle(color: Colors.white38, fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+}
