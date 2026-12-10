@@ -4,7 +4,8 @@ import '../api/jellyfin_api.dart';
 import '../settings.dart';
 import '../theme.dart';
 import 'login_screen.dart';
-import 'plugins_screen.dart';
+import '../seerr/seerr_client.dart';
+import '../seerr/seerr_widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -13,6 +14,17 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      await seerr.load();
+      await api.refreshUser();
+      await seerr.syncServerConfig();
+      if (mounted) setState(() {});
+    }();
+  }
+
   static const Map<String, String> _langs = {
     '': 'Automatic',
     'eng': 'English',
@@ -154,16 +166,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) => _changed(() => settings.showDiagnostics = v),
             ),
           ]),
-          _section('Server', [
-            ListTile(
-              leading: const Icon(Icons.extension_outlined),
-              title: const Text('Server plugins'),
-              subtitle: const Text('See what is installed and what Prism can use'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => const PluginsScreen())),
-            ),
-          ]),
+          ValueListenableBuilder<int>(
+            valueListenable: seerrChanged,
+            builder: (context, _, __) => _section('Requests (Seerr)', [
+              if (api.isAdmin)
+                ListTile(
+                  leading: const Icon(Icons.cloud_outlined),
+                  title: const Text('Seerr server'),
+                  subtitle: Text(seerr.configured
+                      ? seerr.baseUrl!
+                      : 'Not set. Add it once for everyone on this server'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showSeerrServerDialog(context),
+                ),
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: const Text('Your Seerr account'),
+                subtitle: Text(seerr.connected
+                    ? 'Signed in as ${seerr.displayName ?? api.userName}'
+                    : (seerr.configured
+                        ? 'Not connected. Open Requests to connect'
+                        : 'Seerr is not set up on this server')),
+                trailing: seerr.connected
+                    ? TextButton(
+                        onPressed: () => seerr.disconnect(),
+                        child: const Text('Disconnect'))
+                    : null,
+              ),
+            ]),
+          ),
           _section('Account', [
             ListTile(
               leading: const Icon(Icons.person_outline),

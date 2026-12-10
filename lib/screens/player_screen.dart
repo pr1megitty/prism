@@ -66,6 +66,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (mounted) setState(() => lastMsg = c);
   }
 
+  /// Leaves fullscreen first, then goes back, so the page behind is never left half-sized.
+  Future<void> _leave() async {
+    if (_fullscreen) {
+      await windowManager.setFullScreen(false);
+      _fullscreen = false;
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -294,7 +304,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? widget.item.name
         : '${widget.item.subtitle}  ·  ${widget.item.name}';
 
-    return Focus(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _leave();
+      },
+      child: Focus(
       autofocus: true,
       onKeyEvent: (_, e) {
         if (e is! KeyDownEvent) return KeyEventResult.ignored;
@@ -313,7 +328,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           if (_fullscreen) {
             _setFullscreen(false);
           } else {
-            Navigator.pop(context);
+            _leave();
           }
         } else {
           return KeyEventResult.ignored;
@@ -372,7 +387,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         Row(children: [
                           IconButton(
                               icon: const Icon(Icons.arrow_back),
-                              onPressed: () => Navigator.pop(context)),
+                              onPressed: _leave),
                           Expanded(
                             child: Text(title,
                                 maxLines: 1,
@@ -471,6 +486,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../seerr/seerr_client.dart';
 import '../theme.dart';
 import 'app_shell.dart';
 
@@ -24,6 +25,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await api.login(_server.text, _user.text.trim(), _pass.text);
+      // Same Jellyfin sign-in also opens Seerr, in the background.
+      seerr.autoConnect(api.userName ?? _user.text.trim(), _pass.text);
       if (!mounted) return;
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const AppShell()));

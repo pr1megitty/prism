@@ -86,16 +86,15 @@ class Segment {
   Segment(this.type, this.start, this.end);
 }
 
-/// A plugin installed on the Jellyfin server (listing needs an admin account).
-class PluginInfo {
-  final String name, version, status;
-  PluginInfo(this.name, this.version, this.status);
-}
+/// Prism keeps the server-wide Seerr address as a one-line comment inside Jellyfin's
+/// Custom CSS (Dashboard > General). Every client can read it without logging in.
+final RegExp _seerrMarker = RegExp(r'/\*\s*prism:seerr=(\S+?)\s*\*/');
 
 class JellyfinApi {
   String server = '';
   String? token, userId, userName;
   String deviceId = '';
+  bool isAdmin = false;
   late SharedPreferences _p;
 
   bool get isLoggedIn => token != null && server.isNotEmpty;
@@ -237,11 +236,42 @@ class JellyfinApi {
     }
   }
 
-  Future<List<PluginInfo>> plugins() async {
-    final j = await _get('/Plugins') as List;
-    return j
-        .map((e) => PluginInfo('${e['Name']}', '${e['Version']}', '${e['Status'] ?? ''}'))
-        .toList();
+  /// Fills [isAdmin] for the signed-in user.
+  Future<void> refreshUser() async {
+    try {
+      final j = await _get('/Users/$userId');
+      isAdmin = ((j['Policy'] as Map?)?['IsAdministrator']) == true;
+    } catch (_) {}
+  }
+
+  /// The Seerr address the admin saved on this server.
+  /// Returns '' when none is set, and null when the server could not be reached.
+  Future<String?> serverSeerrUrl() async {
+    try {
+      final r = await http.get(Uri.parse('$server/Branding/Configuration'));
+      if (r.statusCode != 200) return null;
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      final css = '${(j is Map ? j['CustomCss'] : null) ?? ''}';
+      return _seerrMarker.firstMatch(css)?.group(1) ?? '';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Admin only. Saves (or removes, with null) the Seerr address on the Jellyfin server.
+  Future<void> setServerSeerrUrl(String? url) async {
+    final cfg = Map<String, dynamic>.from(await _get('/System/Configuration/branding') as Map);
+    var css = '${cfg['CustomCss'] ?? ''}'.replaceAll(_seerrMarker, '').trimRight();
+    if (url != null && url.isNotEmpty) css = '$css\n/* prism:seerr=$url */\n';
+    cfg['CustomCss'] = css;
+    final r = await http.post(
+      Uri.parse('$server/System/Configuration/branding'),
+      headers: _h,
+      body: jsonEncode(cfg),
+    );
+    if (r.statusCode >= 300) {
+      throw Exception('Could not save on the server (HTTP ${r.statusCode}). Only administrators can do this.');
+    }
   }
 
   String imageUrl(String id, {String type = 'Primary', int h = 450}) =>
