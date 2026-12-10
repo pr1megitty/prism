@@ -13,7 +13,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: flutter-projects/flutter-action@v1
+      - name: Install unzip for Flutter setup
+        shell: pwsh
+        run: choco install unzip -y
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - run: flutter pub get
@@ -36,7 +39,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: flutter-projects/flutter-action@v1
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - run: flutter pub get
