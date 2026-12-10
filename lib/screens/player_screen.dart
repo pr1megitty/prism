@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/legacy.dart';
 
 import '../api/jellyfin_api.dart';
 import '../settings.dart';
@@ -45,6 +46,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double _tapX = 0;
   Tracks tracks = const Tracks();
   Timer? _hide, _report;
+
+  bool _fullscreen = false;
+  bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  Future<void> _setFullscreen(bool v) async {
+    if (!_desktop) return;
+    await windowManager.setFullScreen(v);
+    if (mounted) setState(() => _fullscreen = v);
+  }
 
   int get _ticks => pos.inMicroseconds * 10;
 
@@ -244,6 +254,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       s.cancel();
     }
     api.reportStop(widget.item.id, _ticks);
+    if (_fullscreen) windowManager.setFullScreen(false);
     player.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (Platform.isAndroid) SystemChrome.setPreferredOrientations([]);
@@ -296,8 +307,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
           _seekBy(-10);
         } else if (k == LogicalKeyboardKey.keyD) {
           setState(() => showDiag = !showDiag);
+        } else if (k == LogicalKeyboardKey.keyF || k == LogicalKeyboardKey.f11) {
+          _setFullscreen(!_fullscreen);
         } else if (k == LogicalKeyboardKey.escape) {
-          Navigator.pop(context);
+          if (_fullscreen) {
+            _setFullscreen(false);
+          } else {
+            Navigator.pop(context);
+          }
         } else {
           return KeyEventResult.ignored;
         }
@@ -326,7 +343,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: _toggleControls,
               onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
-              onDoubleTap: () => _seekBy(_tapX < width / 2 ? -10 : 10),
+              onDoubleTap: () {
+                if (_desktop) {
+                  _setFullscreen(!_fullscreen);
+                } else {
+                  _seekBy(_tapX < width / 2 ? -10 : 10);
+                }
+              },
             ),
             if (buffering) const Center(child: CircularProgressIndicator()),
             IgnorePointer(
@@ -409,6 +432,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 tooltip: 'Subtitles',
                                 icon: const Icon(Icons.subtitles),
                                 onPressed: () => _pickTracks(false)),
+                            if (_desktop)
+                              IconButton(
+                                  tooltip: 'Fullscreen (F)',
+                                  icon: Icon(_fullscreen
+                                      ? Icons.fullscreen_exit
+                                      : Icons.fullscreen),
+                                  onPressed: () => _setFullscreen(!_fullscreen)),
                           ]),
                         ),
                       ],

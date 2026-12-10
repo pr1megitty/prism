@@ -12,7 +12,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final Future<List<Item>> _views = api.views();
+  late Future<List<Item>> _views = api.views();
+
+  void _reloadViews() {
+    setState(() {
+      _views = api.views();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,23 +29,51 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           _HeroSection(key: ValueKey('hero$v')),
           ItemRow(
-              key: ValueKey('resume$v'),
-              title: 'Continue watching',
-              loader: api.resume,
-              wide: true),
-          ItemRow(title: 'Libraries', loader: api.views, wide: true),
+            key: ValueKey('resume$v'),
+            title: 'Continue watching',
+            loader: api.resume,
+            wide: true,
+          ),
+          ItemRow(
+            key: ValueKey('views$v'),
+            title: 'Libraries',
+            loader: api.views,
+            wide: true,
+          ),
           FutureBuilder<List<Item>>(
             future: _views,
-            builder: (context, snap) => Column(
-              children: [
-                for (final lib in snap.data ?? const <Item>[])
-                  ItemRow(
-                    key: ValueKey('${lib.id}-$v'),
-                    title: 'Latest in ${lib.name}',
-                    loader: () => api.latest(lib.id),
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Could not load libraries: ${snap.error}',
+                          style: const TextStyle(color: Colors.white60),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _reloadViews,
+                        child: const Text('Retry'),
+                      ),
+                    ],
                   ),
-              ],
-            ),
+                );
+              }
+              final libs = snap.data ?? const <Item>[];
+              return Column(
+                children: [
+                  for (final lib in libs)
+                    ItemRow(
+                      key: ValueKey('${lib.id}-$v'),
+                      title: 'Latest in ${lib.name}',
+                      loader: () => api.latest(lib.id),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -75,7 +109,9 @@ class _HeroSectionState extends State<_HeroSection> {
       context,
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
-            item: item, start: r > const Duration(seconds: 10) ? r : Duration.zero),
+          item: item,
+          start: r > const Duration(seconds: 10) ? r : Duration.zero,
+        ),
       ),
     ).then((_) => libraryChanged.value++);
   }
@@ -100,11 +136,17 @@ class _HeroSectionState extends State<_HeroSection> {
   Widget _hero(BuildContext context, Item item, double h) {
     final isEp = item.type == 'Episode';
     final title = isEp ? (item.seriesName ?? item.name) : item.name;
-    final sub = isEp ? '${item.subtitle.split(' · ').first}  ·  ${item.name}' : item.subtitle;
+    final sub = isEp
+        ? '${item.subtitle.split(' · ').first}  ·  ${item.name}'
+        : item.subtitle;
     final resumable = item.resumePosition > const Duration(seconds: 10);
     final label = item.progress != null ? 'CONTINUE WATCHING' : 'FEATURED';
     final img = item.hasBackdrop || item.hasPrimary
-        ? api.imageUrl(item.id, type: item.hasBackdrop ? 'Backdrop' : 'Primary', h: 900)
+        ? api.imageUrl(
+            item.id,
+            type: item.hasBackdrop ? 'Backdrop' : 'Primary',
+            h: 900,
+          )
         : null;
 
     return SizedBox(
@@ -114,16 +156,22 @@ class _HeroSectionState extends State<_HeroSection> {
         children: [
           Container(color: kSurface),
           if (img != null)
-            Image.network(img,
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
-                errorBuilder: (_, __, ___) => const SizedBox()),
+            Image.network(
+              img,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              errorBuilder: (_, __, ___) => const SizedBox(),
+            ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                colors: [kBg.withAlpha(235), kBg.withAlpha(120), Colors.transparent],
+                colors: [
+                  kBg.withAlpha(235),
+                  kBg.withAlpha(120),
+                  Colors.transparent,
+                ],
                 stops: const [0, 0.5, 1],
               ),
             ),
@@ -148,29 +196,45 @@ class _HeroSectionState extends State<_HeroSection> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label,
-                        style: const TextStyle(
-                            color: kAccent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.4)),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: kAccent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
                     const SizedBox(height: 6),
-                    Text(title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     if (sub.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(sub, style: const TextStyle(color: Colors.white70)),
+                        child: Text(
+                          sub,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
                       ),
                     if ((item.overview ?? '').isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(item.overview!,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white60, height: 1.4)),
+                        child: Text(
+                          item.overview!,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white60,
+                            height: 1.4,
+                          ),
+                        ),
                       ),
                     const SizedBox(height: 16),
                     Row(
@@ -180,12 +244,16 @@ class _HeroSectionState extends State<_HeroSection> {
                             onPressed: () => _play(context, item),
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: Text(resumable ? 'Resume' : 'Play'),
-                            style: FilledButton.styleFrom(minimumSize: const Size(130, 46)),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(130, 46),
+                            ),
                           ),
                         if (item.isPlayable) const SizedBox(width: 12),
                         OutlinedButton(
                           onPressed: () => openItem(context, item),
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(110, 46)),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(110, 46),
+                          ),
                           child: Text(item.isPlayable ? 'Details' : 'Open'),
                         ),
                       ],

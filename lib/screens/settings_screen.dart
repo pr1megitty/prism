@@ -4,6 +4,7 @@ import '../api/jellyfin_api.dart';
 import '../settings.dart';
 import '../theme.dart';
 import 'login_screen.dart';
+import 'plugins_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -57,9 +58,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.4)),
           ),
-          Container(
-            decoration: BoxDecoration(
-                color: kSurface, borderRadius: BorderRadius.circular(16)),
+          Material(
+            color: kSurface,
+            borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: Column(children: rows),
           ),
@@ -151,6 +152,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: const Text('Decoder, buffer and error info on the player (key D)'),
               value: settings.showDiagnostics,
               onChanged: (v) => _changed(() => settings.showDiagnostics = v),
+            ),
+          ]),
+          _section('Server', [
+            ListTile(
+              leading: const Icon(Icons.extension_outlined),
+              title: const Text('Server plugins'),
+              subtitle: const Text('See what is installed and what Prism can use'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const PluginsScreen())),
             ),
           ]),
           _section('Account', [

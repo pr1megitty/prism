@@ -86,6 +86,12 @@ class Segment {
   Segment(this.type, this.start, this.end);
 }
 
+/// A plugin installed on the Jellyfin server (listing needs an admin account).
+class PluginInfo {
+  final String name, version, status;
+  PluginInfo(this.name, this.version, this.status);
+}
+
 class JellyfinApi {
   String server = '';
   String? token, userId, userName;
@@ -111,11 +117,13 @@ class JellyfinApi {
 
   String get _authValue =>
       'MediaBrowser Client="Prism", Device="${Platform.operatingSystem}", '
-      'DeviceId="$deviceId", Version="0.2.0"'
+      'DeviceId="$deviceId", Version="0.1.0"'
       '${token != null ? ', Token="$token"' : ''}';
 
   Map<String, String> get _h => {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        // Standard header (Jellyfin 10.9+), plus the legacy one for older servers.
         'Authorization': _authValue,
         'X-Emby-Authorization': _authValue,
       };
@@ -129,13 +137,14 @@ class JellyfinApi {
     final r = await http.post(
       Uri.parse('$s/Users/AuthenticateByName'),
       headers: _h,
-      body: jsonEncode({'Username': user.trim(), 'Pw': pw}),
+      body: jsonEncode({'Username': user, 'Pw': pw}),
     );
     if (r.statusCode != 200) {
-      final detail = utf8.decode(r.bodyBytes).trim();
+      final body = utf8.decode(r.bodyBytes, allowMalformed: true).trim();
+      final short = body.length > 200 ? body.substring(0, 200) : body;
       throw Exception(r.statusCode == 401
           ? 'Wrong username or password'
-          : 'Server replied ${r.statusCode}${detail.isNotEmpty ? ': $detail' : ''}');
+          : 'Server replied ${r.statusCode}${short.isEmpty ? '' : ': $short'}');
     }
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     server = s;
@@ -217,6 +226,22 @@ class JellyfinApi {
     } catch (_) {
       return [];
     }
+  }
+
+  Future<String?> serverVersion() async {
+    try {
+      final j = await _get('/System/Info/Public');
+      return j['Version'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<PluginInfo>> plugins() async {
+    final j = await _get('/Plugins') as List;
+    return j
+        .map((e) => PluginInfo('${e['Name']}', '${e['Version']}', '${e['Status'] ?? ''}'))
+        .toList();
   }
 
   String imageUrl(String id, {String type = 'Primary', int h = 450}) =>
