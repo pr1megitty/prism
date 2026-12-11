@@ -1,0 +1,113 @@
+import 'package:flutter/foundation.dart';
+
+import 'api/jellyfin_api.dart';
+import 'subtitles/sub_style.dart';
+
+/// Bumped when the server-wide settings were (re)loaded or changed.
+final ValueNotifier<int> serverConfigChanged = ValueNotifier<int>(0);
+
+/// What the home banner shows. Set by the admin.
+class HeroConfig {
+  /// new | random | favourites | collection | continue | off
+  final String mode;
+  final String heading;
+  final int count;
+  final int autoplay; // seconds, 0 = off
+  final bool showPlayed;
+  final List<String> ids; // favourites snapshot, in order
+  final String? collectionId, collectionName;
+
+  const HeroConfig({
+    this.mode = 'new',
+    this.heading = 'Exclusives',
+    this.count = 5,
+    this.autoplay = 10,
+    this.showPlayed = true,
+    this.ids = const [],
+    this.collectionId,
+    this.collectionName,
+  });
+
+  HeroConfig copyWith({
+    String? mode,
+    String? heading,
+    int? count,
+    int? autoplay,
+    bool? showPlayed,
+    List<String>? ids,
+    String? collectionId,
+    String? collectionName,
+  }) =>
+      HeroConfig(
+        mode: mode ?? this.mode,
+        heading: heading ?? this.heading,
+        count: count ?? this.count,
+        autoplay: autoplay ?? this.autoplay,
+        showPlayed: showPlayed ?? this.showPlayed,
+        ids: ids ?? this.ids,
+        collectionId: collectionId ?? this.collectionId,
+        collectionName: collectionName ?? this.collectionName,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'mode': mode,
+        'heading': heading,
+        'count': count,
+        'autoplay': autoplay,
+        'showPlayed': showPlayed,
+        'ids': ids,
+        if (collectionId != null) 'collectionId': collectionId,
+        if (collectionName != null) 'collectionName': collectionName,
+      };
+
+  factory HeroConfig.fromJson(Map<dynamic, dynamic> j) => HeroConfig(
+        mode: '${j['mode'] ?? 'new'}',
+        heading: '${j['heading'] ?? 'Exclusives'}',
+        count: ((j['count'] as num?) ?? 5).toInt().clamp(1, 12).toInt(),
+        autoplay: ((j['autoplay'] as num?) ?? 10).toInt(),
+        showPlayed: j['showPlayed'] != false,
+        ids: [for (final e in (j['ids'] as List?) ?? const []) '$e'],
+        collectionId: j['collectionId'] as String?,
+        collectionName: j['collectionName'] as String?,
+      );
+}
+
+/// Settings the admin set once on the Jellyfin server, shared by every Prism app.
+class ServerConfig {
+  SubStyle? subDefault;
+  HeroConfig hero = const HeroConfig();
+  bool loaded = false;
+  Future<void>? _loading;
+
+  Future<void> load({bool force = false}) {
+    if (force) _loading = null;
+    return _loading ??= _load();
+  }
+
+  Future<void> _load() async {
+    final r = await api.readServerJsons(['subs', 'hero']);
+    if (r == null) {
+      _loading = null; // try again next time
+      return;
+    }
+    subDefault = r['subs'] != null ? SubStyle.fromJson(r['subs']!) : null;
+    hero = r['hero'] != null ? HeroConfig.fromJson(r['hero']!) : const HeroConfig();
+    loaded = true;
+    serverConfigChanged.value++;
+  }
+
+  Future<void> saveHero(HeroConfig? c) async {
+    await api.writeServerJson('hero', c?.toJson());
+    hero = c ?? const HeroConfig();
+    loaded = true;
+    serverConfigChanged.value++;
+  }
+
+  Future<void> saveSubDefault(SubStyle? s) async {
+    await api.writeServerJson('subs', s?.toJson());
+    subDefault = s;
+    serverConfigChanged.value++;
+  }
+}
+
+final ServerConfig serverConfig = ServerConfig();

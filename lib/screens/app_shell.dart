@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'history_screen.dart';
 import 'home_screen.dart';
 import 'requests_screen.dart';
 import 'search_screen.dart';
@@ -14,7 +15,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
-  final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), SettingsScreen()];
+  final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), HistoryScreen(), SettingsScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +46,8 @@ class _AppShellState extends State<AppShell> {
                     selectedIcon: Icon(Icons.add_circle),
                     label: Text('Requests')),
                 NavigationRailDestination(
+                    icon: Icon(Icons.history), label: Text('History')),
+                NavigationRailDestination(
                     icon: Icon(Icons.settings_outlined),
                     selectedIcon: Icon(Icons.settings),
                     label: Text('Settings')),
@@ -69,6 +72,7 @@ class _AppShellState extends State<AppShell> {
               icon: Icon(Icons.add_circle_outline),
               selectedIcon: Icon(Icons.add_circle),
               label: 'Requests'),
+          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
           NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings),

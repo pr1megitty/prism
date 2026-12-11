@@ -5,11 +5,101 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class Person {
+  final String id, name;
+  final String? role, type;
+  final bool hasImage;
+  Person(this.id, this.name, this.role, this.type, this.hasImage);
+}
+
+class Chapter {
+  final String name;
+  final Duration start;
+  Chapter(this.name, this.start);
+}
+
+/// One audio, video or subtitle stream inside the file, as reported by the server.
+class StreamInfo {
+  final int index;
+  final String type; // Video, Audio, Subtitle
+  final String? codec, language, title, videoRange;
+  final int? width, height, channels;
+  final bool isDefault, isForced, isExternal;
+  StreamInfo({
+    required this.index,
+    required this.type,
+    this.codec,
+    this.language,
+    this.title,
+    this.videoRange,
+    this.width,
+    this.height,
+    this.channels,
+    this.isDefault = false,
+    this.isForced = false,
+    this.isExternal = false,
+  });
+}
+
+/// Seek-preview thumbnails the server generated for a video.
+class TrickplayInfo {
+  final String mediaSourceId;
+  final int width, thumbW, thumbH, tileW, tileH, count, intervalMs;
+  TrickplayInfo({
+    required this.mediaSourceId,
+    required this.width,
+    required this.thumbW,
+    required this.thumbH,
+    required this.tileW,
+    required this.tileH,
+    required this.count,
+    required this.intervalMs,
+  });
+
+  static TrickplayInfo? parse(dynamic t) {
+    if (t is! Map || t.isEmpty) return null;
+    for (final e in t.entries) {
+      final inner = e.value;
+      if (inner is! Map || inner.isEmpty) continue;
+      final keys = inner.keys.map((k) => int.tryParse('$k') ?? 0).where((k) => k > 0).toList()
+        ..sort();
+      if (keys.isEmpty) continue;
+      final w = keys.firstWhere((k) => k >= 200, orElse: () => keys.last);
+      final d = inner['$w'];
+      if (d is! Map) continue;
+      int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+      if (n('Width') == 0 || n('Interval') == 0 || n('TileWidth') == 0) continue;
+      return TrickplayInfo(
+        mediaSourceId: '${e.key}',
+        width: w,
+        thumbW: n('Width'),
+        thumbH: n('Height'),
+        tileW: n('TileWidth'),
+        tileH: n('TileHeight'),
+        count: n('ThumbnailCount'),
+        intervalMs: n('Interval'),
+      );
+    }
+    return null;
+  }
+}
+
 class Item {
   final String id, name, type;
   final String? overview, seriesName, collectionType;
   final int? year, runtimeTicks, positionTicks, episodeNo, seasonNo;
   final bool hasPrimary, hasBackdrop, played;
+
+  // Extra details, filled when a single item is loaded.
+  final List<String> genres;
+  final String? officialRating, tagline, seriesId, seasonId, parentBackdropItemId;
+  final double? communityRating;
+  final bool isFavorite, hasParentBackdrop;
+  final DateTime? lastPlayed;
+  final List<Person> people;
+  final List<Chapter> chapters;
+  final List<StreamInfo> streams;
+  final TrickplayInfo? trickplay;
 
   Item({
     required this.id,
@@ -26,11 +116,67 @@ class Item {
     this.hasPrimary = false,
     this.hasBackdrop = false,
     this.played = false,
+    this.genres = const [],
+    this.officialRating,
+    this.tagline,
+    this.seriesId,
+    this.seasonId,
+    this.parentBackdropItemId,
+    this.communityRating,
+    this.isFavorite = false,
+    this.hasParentBackdrop = false,
+    this.lastPlayed,
+    this.people = const [],
+    this.chapters = const [],
+    this.streams = const [],
+    this.trickplay,
   });
 
   factory Item.fromJson(Map<String, dynamic> j) {
     final tags = (j['ImageTags'] as Map?) ?? {};
     final ud = (j['UserData'] as Map?) ?? {};
+
+    // Streams: top level for single items, otherwise inside the first media source.
+    var rawStreams = j['MediaStreams'] as List?;
+    if (rawStreams == null) {
+      final src = j['MediaSources'] as List?;
+      if (src != null && src.isNotEmpty && src.first is Map) {
+        rawStreams = (src.first as Map)['MediaStreams'] as List?;
+      }
+    }
+    final streams = <StreamInfo>[
+      for (final s in rawStreams ?? const [])
+        if (s is Map)
+          StreamInfo(
+            index: (s['Index'] as num?)?.toInt() ?? 0,
+            type: '${s['Type']}',
+            codec: s['Codec'] as String?,
+            language: s['Language'] as String?,
+            title: s['Title'] as String?,
+            videoRange: s['VideoRange'] as String?,
+            width: (s['Width'] as num?)?.toInt(),
+            height: (s['Height'] as num?)?.toInt(),
+            channels: (s['Channels'] as num?)?.toInt(),
+            isDefault: s['IsDefault'] == true,
+            isForced: s['IsForced'] == true,
+            isExternal: s['IsExternal'] == true,
+          ),
+    ];
+
+    final people = <Person>[
+      for (final p in (j['People'] as List?) ?? const [])
+        if (p is Map && p['Id'] != null)
+          Person('${p['Id']}', '${p['Name'] ?? ''}', p['Role'] as String?, p['Type'] as String?,
+              p['PrimaryImageTag'] != null),
+    ];
+
+    final chapters = <Chapter>[
+      for (final c in (j['Chapters'] as List?) ?? const [])
+        if (c is Map)
+          Chapter('${c['Name'] ?? ''}',
+              Duration(milliseconds: ((c['StartPositionTicks'] as num?) ?? 0) ~/ 10000)),
+    ];
+
     return Item(
       id: j['Id'],
       name: j['Name'] ?? '',
@@ -46,6 +192,20 @@ class Item {
       hasPrimary: tags['Primary'] != null,
       hasBackdrop: ((j['BackdropImageTags'] as List?) ?? []).isNotEmpty,
       played: ud['Played'] == true,
+      genres: [for (final g in (j['Genres'] as List?) ?? const []) '$g'],
+      officialRating: j['OfficialRating'] as String?,
+      tagline: ((j['Taglines'] as List?) ?? const []).isEmpty ? null : '${(j['Taglines'] as List).first}',
+      seriesId: j['SeriesId'] as String?,
+      seasonId: j['SeasonId'] as String?,
+      parentBackdropItemId: j['ParentBackdropItemId'] as String?,
+      communityRating: (j['CommunityRating'] as num?)?.toDouble(),
+      isFavorite: ud['IsFavorite'] == true,
+      hasParentBackdrop: ((j['ParentBackdropImageTags'] as List?) ?? []).isNotEmpty,
+      lastPlayed: DateTime.tryParse('${ud['LastPlayedDate'] ?? ''}'),
+      people: people,
+      chapters: chapters,
+      streams: streams,
+      trickplay: TrickplayInfo.parse(j['Trickplay']),
     );
   }
 
@@ -54,6 +214,10 @@ class Item {
 
   bool get isWide =>
       type == 'Episode' || type == 'CollectionFolder' || type == 'UserView';
+
+  /// The item whose Backdrop image best represents this one (itself, or its series).
+  String? get backdropOwnerId =>
+      hasBackdrop ? id : (hasParentBackdrop ? parentBackdropItemId : null);
 
   double? get progress {
     if ((runtimeTicks ?? 0) > 0 && (positionTicks ?? 0) > 0) {
@@ -273,6 +437,194 @@ class JellyfinApi {
       throw Exception('Could not save on the server (HTTP ${r.statusCode}). Only administrators can do this.');
     }
   }
+
+  // ---------------------------------------------------------------- lists
+
+  Future<List<Item>> byIds(List<String> ids) async {
+    if (ids.isEmpty) return [];
+    final list = _items(await _get('/Users/$userId/Items', {
+      'Ids': ids.join(','),
+      'Fields': 'Overview',
+    }));
+    final map = {for (final i in list) i.id.replaceAll('-', ''): i};
+    return [
+      for (final id in ids)
+        if (map[id.replaceAll('-', '')] != null) map[id.replaceAll('-', '')]!,
+    ];
+  }
+
+  /// Items the signed-in user marked as favourite.
+  Future<List<Item>> favorites({int limit = 40}) async => _items(await _get(
+      '/Users/$userId/Items', {
+        'Recursive': 'true',
+        'Filters': 'IsFavorite',
+        'IncludeItemTypes': 'Movie,Series',
+        'SortBy': 'SortName',
+        'Limit': '$limit',
+        'Fields': 'Overview',
+      }));
+
+  Future<List<Item>> recentlyAdded(int limit, {bool unplayedOnly = false}) async =>
+      _items(await _get('/Users/$userId/Items', {
+        'Recursive': 'true',
+        'IncludeItemTypes': 'Movie,Series',
+        'SortBy': 'DateCreated',
+        'SortOrder': 'Descending',
+        'Limit': '$limit',
+        'Fields': 'Overview',
+        if (unplayedOnly) 'IsPlayed': 'false',
+      }));
+
+  Future<List<Item>> randomPicks(int limit, {bool unplayedOnly = false}) async =>
+      _items(await _get('/Users/$userId/Items', {
+        'Recursive': 'true',
+        'IncludeItemTypes': 'Movie,Series',
+        'SortBy': 'Random',
+        'Limit': '$limit',
+        'Fields': 'Overview',
+        if (unplayedOnly) 'IsPlayed': 'false',
+      }));
+
+  /// Collections plus libraries, for the admin banner picker.
+  Future<List<Item>> collectionsAndLibraries() async {
+    final out = <Item>[];
+    try {
+      out.addAll(_items(await _get('/Users/$userId/Items', {
+        'Recursive': 'true',
+        'IncludeItemTypes': 'BoxSet',
+        'SortBy': 'SortName',
+      })));
+    } catch (_) {}
+    try {
+      out.addAll(await views());
+    } catch (_) {}
+    return out;
+  }
+
+  Future<List<Item>> similar(String id) async =>
+      _items(await _get('/Items/$id/Similar', {'userId': userId!, 'limit': '14'}));
+
+  /// Watch history, newest first. `fetched` is how many rows the server sent
+  /// (rows never played are dropped from `items`).
+  Future<({List<Item> items, int fetched})> history({
+    required int start,
+    int limit = 40,
+    String types = 'Movie,Episode',
+  }) async {
+    final all = _items(await _get('/Users/$userId/Items', {
+      'Recursive': 'true',
+      'SortBy': 'DatePlayed',
+      'SortOrder': 'Descending',
+      'IncludeItemTypes': types,
+      'Fields': 'PrimaryImageAspectRatio',
+      'EnableImageTypes': 'Primary',
+      'ImageTypeLimit': '1',
+      'StartIndex': '$start',
+      'Limit': '$limit',
+    }));
+    return (
+      items: all.where((i) => i.lastPlayed != null || i.played).toList(),
+      fetched: all.length,
+    );
+  }
+
+  // ---------------------------------------------------------------- user data
+
+  Future<bool> _firstOk(List<Future<http.Response> Function()> attempts) async {
+    for (final a in attempts) {
+      try {
+        final r = await a();
+        if (r.statusCode >= 200 && r.statusCode < 300) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Takes an item off Continue Watching by resetting its resume point.
+  Future<void> removeFromResume(String id) async {
+    final body = jsonEncode({'PlaybackPositionTicks': 0});
+    final ok = await _firstOk([
+      () => http.post(Uri.parse('$server/UserItems/$id/UserData?userId=$userId'),
+          headers: _h, body: body),
+      () => http.post(Uri.parse('$server/Users/$userId/Items/$id/UserData'),
+          headers: _h, body: body),
+    ]);
+    if (!ok) throw Exception('The server did not accept the change');
+  }
+
+  Future<void> setFavorite(String id, bool fav) async {
+    Future<http.Response> call(String path) => fav
+        ? http.post(Uri.parse('$server$path'), headers: _h)
+        : http.delete(Uri.parse('$server$path'), headers: _h);
+    final ok = await _firstOk([
+      () => call('/UserFavoriteItems/$id?userId=$userId'),
+      () => call('/Users/$userId/FavoriteItems/$id'),
+    ]);
+    if (!ok) throw Exception('The server did not accept the change');
+  }
+
+  Future<void> setPlayed(String id, bool played) async {
+    Future<http.Response> call(String path) => played
+        ? http.post(Uri.parse('$server$path'), headers: _h)
+        : http.delete(Uri.parse('$server$path'), headers: _h);
+    final ok = await _firstOk([
+      () => call('/UserPlayedItems/$id?userId=$userId'),
+      () => call('/Users/$userId/PlayedItems/$id'),
+    ]);
+    if (!ok) throw Exception('The server did not accept the change');
+  }
+
+  // ---------------------------------------------------------------- server-wide JSON settings
+
+  /// Reads the Prism settings the admin saved on the server (see [writeServerJson]).
+  /// Returns null when the server could not be reached.
+  Future<Map<String, Map<String, dynamic>>?> readServerJsons(List<String> keys) async {
+    try {
+      final r = await http.get(Uri.parse('$server/Branding/Configuration'));
+      if (r.statusCode != 200) return null;
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      final css = '${(j is Map ? j['CustomCss'] : null) ?? ''}';
+      final out = <String, Map<String, dynamic>>{};
+      for (final k in keys) {
+        final m = RegExp('/\\*\\s*prism:$k=(\\S*?)\\s*\\*/').firstMatch(css);
+        if (m == null) continue;
+        try {
+          final v = jsonDecode(Uri.decodeComponent(m.group(1)!));
+          if (v is Map) out[k] = Map<String, dynamic>.from(v);
+        } catch (_) {}
+      }
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Admin only. Saves (or removes, with null) one named setting on the Jellyfin server,
+  /// as a comment in its Custom CSS that every Prism app can read.
+  Future<void> writeServerJson(String key, Map<String, dynamic>? value) async {
+    final cfg = Map<String, dynamic>.from(await _get('/System/Configuration/branding') as Map);
+    final re = RegExp('/\\*\\s*prism:$key=(\\S*?)\\s*\\*/');
+    var css = '${cfg['CustomCss'] ?? ''}'.replaceAll(re, '').trimRight();
+    if (value != null) {
+      final enc = Uri.encodeComponent(jsonEncode(value)).replaceAll('*', '%2A');
+      css = '$css\n/* prism:$key=$enc */\n';
+    }
+    cfg['CustomCss'] = css;
+    final r = await http.post(
+      Uri.parse('$server/System/Configuration/branding'),
+      headers: _h,
+      body: jsonEncode(cfg),
+    );
+    if (r.statusCode >= 300) {
+      throw Exception('Could not save on the server (HTTP ${r.statusCode}). Only administrators can do this.');
+    }
+  }
+
+  String personImageUrl(String id) =>
+      '$server/Items/$id/Images/Primary?maxHeight=240&quality=90&api_key=$token';
+
+  String trickplayUrl(String itemId, TrickplayInfo t, int sheet) =>
+      '$server/Videos/$itemId/Trickplay/${t.width}/$sheet.jpg?MediaSourceId=${t.mediaSourceId}&api_key=$token';
 
   String imageUrl(String id, {String type = 'Primary', int h = 450}) =>
       '$server/Items/$id/Images/$type?maxHeight=$h&quality=90&api_key=$token';

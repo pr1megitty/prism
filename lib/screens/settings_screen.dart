@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../server_config.dart';
 import '../settings.dart';
 import '../theme.dart';
 import 'login_screen.dart';
 import '../seerr/seerr_client.dart';
+import 'hero_settings_screen.dart';
+import 'subtitle_settings_screen.dart';
 import '../seerr/seerr_widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -21,6 +24,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await seerr.load();
       await api.refreshUser();
       await seerr.syncServerConfig();
+      await serverConfig.load();
       if (mounted) setState(() {});
     }();
   }
@@ -146,16 +150,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   (v) => _changed(() => settings.subLang = v)),
             ),
             ListTile(
-              title: Text('Subtitle size  ·  ${(settings.subScale * 100).round()}%'),
-              subtitle: Slider(
-                value: settings.subScale,
-                min: 0.6,
-                max: 2.0,
-                divisions: 14,
-                label: '${(settings.subScale * 100).round()}%',
-                onChanged: (v) => setState(() => settings.subScale = v),
-                onChangeEnd: (_) => settings.save(),
-              ),
+              leading: const Icon(Icons.format_size),
+              title: const Text('Subtitle appearance'),
+              subtitle: Text(settings.subCustom
+                  ? 'Your own style'
+                  : (serverConfig.subDefault != null
+                      ? 'Following the server default'
+                      : 'Standard')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const SubtitleSettingsScreen()));
+                if (mounted) setState(() {});
+              },
             ),
           ]),
           _section('Advanced', [
@@ -195,6 +202,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ]),
           ),
+          if (api.isAdmin)
+            _section('Admin', [
+              ListTile(
+                leading: const Icon(Icons.view_carousel_outlined),
+                title: const Text('Home banner'),
+                subtitle: const Text('Choose what everyone sees at the top of Home'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const HeroSettingsScreen())),
+              ),
+              ListTile(
+                leading: const Icon(Icons.closed_caption_outlined),
+                title: const Text('Default subtitle style'),
+                subtitle: const Text('What new users start with. They can change it themselves'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const SubtitleSettingsScreen(adminDefault: true))),
+              ),
+            ]),
           _section('Account', [
             ListTile(
               leading: const Icon(Icons.person_outline),

@@ -1,0 +1,175 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../api/jellyfin_api.dart';
+import '../widgets/media_widgets.dart';
+import 'trickplay.dart';
+
+const Color _played = Color(0xFFD0BCFF);
+
+/// Seek bar with chapter gaps, buffered range and a trickplay preview on hover or drag.
+class SeekBar extends StatefulWidget {
+  final Duration position, duration, buffered;
+  final List<Duration> chapterStarts;
+  final String itemId;
+  final TrickplayInfo? trick;
+  final ValueChanged<Duration> onSeek;
+
+  const SeekBar({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.buffered,
+    required this.chapterStarts,
+    required this.itemId,
+    required this.trick,
+    required this.onSeek,
+  });
+
+  @override
+  State<SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends State<SeekBar> {
+  double? _hover;
+  double? _drag;
+
+  Duration _at(double f) =>
+      Duration(milliseconds: (f * widget.duration.inMilliseconds).round());
+
+  @override
+  Widget build(BuildContext context) {
+    final durMs = widget.duration.inMilliseconds;
+    return LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth;
+      double frac(double dx) => (dx / w).clamp(0.0, 1.0);
+      final playedFrac =
+          durMs <= 0 ? 0.0 : (widget.position.inMilliseconds / durMs).clamp(0.0, 1.0);
+      final bufFrac =
+          durMs <= 0 ? 0.0 : (widget.buffered.inMilliseconds / durMs).clamp(0.0, 1.0);
+      final shown = _drag ?? _hover;
+
+      return MouseRegion(
+        onHover: (e) => setState(() => _hover = frac(e.localPosition.dx)),
+        onExit: (_) => setState(() => _hover = null),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) {
+            if (durMs > 0) widget.onSeek(_at(frac(d.localPosition.dx)));
+          },
+          onHorizontalDragStart: (d) => setState(() => _drag = frac(d.localPosition.dx)),
+          onHorizontalDragUpdate: (d) => setState(() => _drag = frac(d.localPosition.dx)),
+          onHorizontalDragEnd: (_) {
+            final f = _drag;
+            setState(() => _drag = null);
+            if (f != null && durMs > 0) widget.onSeek(_at(f));
+          },
+          onHorizontalDragCancel: () => setState(() => _drag = null),
+          child: SizedBox(
+            height: 34,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _BarPainter(
+                      played: _drag ?? playedFrac,
+                      buffered: bufFrac,
+                      active: shown != null,
+                      chapters: [
+                        for (final s in widget.chapterStarts)
+                          if (durMs > 0) s.inMilliseconds / durMs,
+                      ],
+                    ),
+                  ),
+                ),
+                if (shown != null && durMs > 0) _preview(w, shown),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _preview(double w, double f) {
+    final t = _at(f);
+    const tw = 176.0;
+    final left = (f * w - tw / 2).clamp(0.0, math.max(0.0, w - tw)).toDouble();
+    return Positioned(
+      left: left,
+      bottom: 40,
+      width: tw,
+      child: IgnorePointer(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.trick != null)
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: TrickThumb(itemId: widget.itemId, trick: widget.trick!, at: t, width: tw - 2),
+              ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(fmt(t),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BarPainter extends CustomPainter {
+  final double played, buffered;
+  final bool active;
+  final List<double> chapters;
+  _BarPainter(
+      {required this.played,
+      required this.buffered,
+      required this.active,
+      required this.chapters});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = active ? 8.0 : 5.0;
+    final cy = size.height / 2;
+    final track = RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, cy - h / 2, size.width, h), Radius.circular(h / 2));
+
+    canvas.save();
+    canvas.clipRRect(track);
+    canvas.drawRect(track.outerRect, Paint()..color = Colors.white24);
+    canvas.drawRect(
+        Rect.fromLTWH(0, cy - h / 2, size.width * buffered, h), Paint()..color = Colors.white38);
+    canvas.drawRect(
+        Rect.fromLTWH(0, cy - h / 2, size.width * played, h), Paint()..color = _played);
+    final gap = Paint()
+      ..color = Colors.black54
+      ..strokeWidth = 2;
+    for (final f in chapters) {
+      if (f <= 0.001 || f >= 0.999) continue;
+      final x = f * size.width;
+      canvas.drawLine(Offset(x, cy - h / 2), Offset(x, cy + h / 2), gap);
+    }
+    canvas.restore();
+
+    if (active) {
+      canvas.drawCircle(Offset(size.width * played, cy), 7, Paint()..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BarPainter o) =>
+      o.played != played || o.buffered != buffered || o.active != active || o.chapters != chapters;
+}

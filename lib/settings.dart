@@ -1,36 +1,65 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'server_config.dart';
+import 'subtitles/sub_style.dart';
 
 class AppSettings {
   bool hardwareDecoding = true;
   int bufferMb = 128;
-  double subScale = 1.0;
   String audioLang = ''; // '' = automatic
   String subLang = ''; // '' = automatic, 'off' = no subtitles
   bool skipButtons = true;
   bool showDiagnostics = false;
 
+  /// True once this person changed their own subtitle style. Until then they follow the
+  /// server default, and after it the server default never overwrites their choice.
+  bool subCustom = false;
+  SubStyle subLocal = SubStyle.defaults;
+
   late SharedPreferences _p;
+
+  /// The subtitle style to use right now.
+  SubStyle get subStyle =>
+      subCustom ? subLocal : (serverConfig.subDefault ?? SubStyle.defaults);
+
+  Future<void> setSubStyle(SubStyle s) {
+    subLocal = s;
+    subCustom = true;
+    return save();
+  }
+
+  Future<void> resetSubStyle() {
+    subCustom = false;
+    return save();
+  }
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     hardwareDecoding = _p.getBool('hw') ?? true;
     bufferMb = _p.getInt('bufMb') ?? 128;
-    subScale = _p.getDouble('subScale') ?? 1.0;
     audioLang = _p.getString('aLang') ?? '';
     subLang = _p.getString('sLang') ?? '';
     skipButtons = _p.getBool('skipBtn') ?? true;
     showDiagnostics = _p.getBool('diag') ?? false;
+    subCustom = _p.getBool('subCustom') ?? false;
+    try {
+      final raw = _p.getString('subLocal');
+      if (raw != null) subLocal = SubStyle.fromJson(jsonDecode(raw) as Map);
+    } catch (_) {}
   }
 
   Future<void> save() async {
     await _p.setBool('hw', hardwareDecoding);
     await _p.setInt('bufMb', bufferMb);
-    await _p.setDouble('subScale', subScale);
     await _p.setString('aLang', audioLang);
     await _p.setString('sLang', subLang);
     await _p.setBool('skipBtn', skipButtons);
     await _p.setBool('diag', showDiagnostics);
+    await _p.setBool('subCustom', subCustom);
+    await _p.setString('subLocal', jsonEncode(subLocal.toJson()));
   }
 }
 
-final settings = AppSettings();
+final AppSettings settings = AppSettings();

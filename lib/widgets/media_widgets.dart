@@ -15,6 +15,14 @@ String fmt(Duration d) {
   return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
 }
 
+/// 1 h 55 min
+String fmtRuntime(Duration d) {
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  if (h == 0) return '$m min';
+  return m == 0 ? '$h h' : '$h h $m min';
+}
+
 void openItem(BuildContext context, Item item) {
   Navigator.push(
     context,
@@ -27,7 +35,8 @@ void openItem(BuildContext context, Item item) {
 class PosterCard extends StatefulWidget {
   final Item item;
   final double width;
-  const PosterCard({super.key, required this.item, this.width = 130});
+  final VoidCallback? onLongPress;
+  const PosterCard({super.key, required this.item, this.width = 130, this.onLongPress});
 
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -49,6 +58,8 @@ class _PosterCardState extends State<PosterCard> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => openItem(context, item),
+          onLongPress: widget.onLongPress,
+          onSecondaryTap: widget.onLongPress,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -133,7 +144,14 @@ class ItemRow extends StatefulWidget {
   final String title;
   final Future<List<Item>> Function() loader;
   final bool wide; // only used for the loading placeholder size
-  const ItemRow({super.key, required this.title, required this.loader, this.wide = false});
+  final bool removable; // press and hold offers "Remove from Continue watching"
+  const ItemRow({
+    super.key,
+    required this.title,
+    required this.loader,
+    this.wide = false,
+    this.removable = false,
+  });
 
   @override
   State<ItemRow> createState() => _ItemRowState();
@@ -158,6 +176,35 @@ class _ItemRowState extends State<ItemRow> {
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,
     );
+  }
+
+  Future<void> _confirmRemove(Item it) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: const Text('Remove from Continue watching?'),
+        content: Text(
+          '"${it.type == 'Episode' ? (it.seriesName ?? it.name) : it.name}" will leave this row. '
+          'It stays in your watch history.',
+          style: const TextStyle(color: Colors.white70, height: 1.4),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await api.removeFromResume(it.id);
+      libraryChanged.value++;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    }
   }
 
   Widget _title() => Padding(
@@ -244,7 +291,10 @@ class _ItemRowState extends State<ItemRow> {
                       scrollDirection: Axis.horizontal,
                       itemCount: items.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
-                      itemBuilder: (_, i) => PosterCard(item: items[i]),
+                      itemBuilder: (_, i) => PosterCard(
+                        item: items[i],
+                        onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
+                      ),
                     ),
                     _arrow(true),
                     _arrow(false),
