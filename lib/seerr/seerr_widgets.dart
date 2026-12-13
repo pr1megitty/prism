@@ -352,7 +352,7 @@ class _SeerrDetailState extends State<_SeerrDetail> {
                           Image.network(img,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => const SizedBox()),
-                        const DecoratedBox(
+                        DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,

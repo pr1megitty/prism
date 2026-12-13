@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'requests_screen.dart';
@@ -19,6 +20,17 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    // The theme's page background (solid, gradient or glow) sits behind every main tab.
+    return DecoratedBox(
+      decoration: pageBackground(),
+      child: Theme(
+        data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
+        child: _shell(context),
+      ),
+    );
+  }
+
+  Widget _shell(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 800;
     final body = IndexedStack(index: _index, children: _pages);
 
@@ -28,9 +40,12 @@ class _AppShellState extends State<AppShell> {
           children: [
             NavigationRail(
               selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
+              onDestinationSelected: (i) {
+                setState(() => _index = i);
+                shellTab.value = i;
+              },
               labelType: NavigationRailLabelType.all,
-              leading: const Padding(
+              leading: Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
                 child: Icon(Icons.blur_on, size: 34, color: kAccent),
               ),
@@ -63,7 +78,10 @@ class _AppShellState extends State<AppShell> {
       body: SafeArea(bottom: false, child: body),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+                setState(() => _index = i);
+                shellTab.value = i;
+              },
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),

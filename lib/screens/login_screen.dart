@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
 import '../theme.dart';
+import '../theme_sync.dart';
 import 'app_shell.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await api.login(_server.text, _user.text.trim(), _pass.text);
       // Same Jellyfin sign-in also opens Seerr, in the background.
       seerr.autoConnect(api.userName ?? _user.text.trim(), _pass.text);
+      themeSync.refresh();
       if (!mounted) return;
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const AppShell()));
@@ -47,7 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(24),
             children: [
-              const Icon(Icons.blur_on, size: 64, color: kAccent),
+              Icon(Icons.blur_on, size: 64, color: kAccent),
               const SizedBox(height: 8),
               const Text('Prism',
                   textAlign: TextAlign.center,

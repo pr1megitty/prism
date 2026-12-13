@@ -431,7 +431,10 @@ class SettingsPanel extends StatelessWidget {
   final ValueChanged<bool> onFill;
   final int sleepMin;
   final ValueChanged<int> onSleep;
-  final String videoInfo, decodeInfo;
+  final String videoInfo, decodeInfo, displayInfo;
+  final List<MediaSourceInfo> sources;
+  final String? sourceId;
+  final ValueChanged<String> onSource;
   final bool diag;
   final ValueChanged<bool> onDiag;
 
@@ -445,6 +448,10 @@ class SettingsPanel extends StatelessWidget {
     required this.onSleep,
     required this.videoInfo,
     required this.decodeInfo,
+    required this.displayInfo,
+    required this.sources,
+    required this.sourceId,
+    required this.onSource,
     required this.diag,
     required this.onDiag,
   });
@@ -506,6 +513,24 @@ class SettingsPanel extends StatelessWidget {
                 onChanged: onSleep,
               ),
             ),
+            if (sources.length > 1)
+              _block(
+                'VERSION',
+                Seg<String>(
+                  value: sourceId ?? sources.first.id,
+                  options: [
+                    for (final s in sources)
+                      (
+                        s.id,
+                        Text([
+                          resolutionLabel(s.width, s.height),
+                          codecName(s.videoCodec),
+                        ].where((e) => e.isNotEmpty).join(' ')),
+                      ),
+                  ],
+                  onChanged: onSource,
+                ),
+              ),
             _block(
               'QUALITY',
               Column(
@@ -517,6 +542,8 @@ class SettingsPanel extends StatelessWidget {
                     Text(videoInfo, style: const TextStyle(color: Colors.white60, fontSize: 13)),
                   if (decodeInfo.isNotEmpty)
                     Text(decodeInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                  if (displayInfo.isNotEmpty)
+                    Text(displayInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
                 ],
               ),
             ),

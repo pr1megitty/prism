@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'server_config.dart';
@@ -13,6 +14,22 @@ class AppSettings {
   bool skipButtons = true;
   bool showDiagnostics = false;
 
+  /// Switch the screen to the video's frame rate while playing (24 fps film on a 24/48/72 Hz mode).
+  bool matchRefresh = true;
+
+  /// Lower the work per frame on weak phones: auto | on | off.
+  String smoothMode = 'auto';
+
+  /// Which version of a movie to play when the library has several: auto | best.
+  String versionPref = 'auto';
+
+  /// Copy colours and shape from the server's PR1ME Jelly Theme plugin.
+  bool syncTheme = true;
+
+  /// Text size multiplier for the whole app.
+  double textScale = 1.0;
+  final ValueNotifier<double> textScaleN = ValueNotifier<double>(1.0);
+
   /// True once this person changed their own subtitle style. Until then they follow the
   /// server default, and after it the server default never overwrites their choice.
   bool subCustom = false;
@@ -20,7 +37,6 @@ class AppSettings {
 
   late SharedPreferences _p;
 
-  /// The subtitle style to use right now.
   SubStyle get subStyle =>
       subCustom ? subLocal : (serverConfig.subDefault ?? SubStyle.defaults);
 
@@ -35,6 +51,12 @@ class AppSettings {
     return save();
   }
 
+  void setTextScale(double v) {
+    textScale = v;
+    textScaleN.value = v;
+    save();
+  }
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     hardwareDecoding = _p.getBool('hw') ?? true;
@@ -43,6 +65,12 @@ class AppSettings {
     subLang = _p.getString('sLang') ?? '';
     skipButtons = _p.getBool('skipBtn') ?? true;
     showDiagnostics = _p.getBool('diag') ?? false;
+    matchRefresh = _p.getBool('matchRefresh') ?? true;
+    smoothMode = _p.getString('smoothMode') ?? 'auto';
+    versionPref = _p.getString('versionPref') ?? 'auto';
+    syncTheme = _p.getBool('syncTheme') ?? true;
+    textScale = _p.getDouble('textScale') ?? 1.0;
+    textScaleN.value = textScale;
     subCustom = _p.getBool('subCustom') ?? false;
     try {
       final raw = _p.getString('subLocal');
@@ -57,6 +85,11 @@ class AppSettings {
     await _p.setString('sLang', subLang);
     await _p.setBool('skipBtn', skipButtons);
     await _p.setBool('diag', showDiagnostics);
+    await _p.setBool('matchRefresh', matchRefresh);
+    await _p.setString('smoothMode', smoothMode);
+    await _p.setString('versionPref', versionPref);
+    await _p.setBool('syncTheme', syncTheme);
+    await _p.setDouble('textScale', textScale);
     await _p.setBool('subCustom', subCustom);
     await _p.setString('subLocal', jsonEncode(subLocal.toJson()));
   }

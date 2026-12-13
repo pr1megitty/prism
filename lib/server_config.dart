@@ -14,6 +14,7 @@ class HeroConfig {
   final int count;
   final int autoplay; // seconds, 0 = off
   final bool showPlayed;
+  final double height; // banner height in pixels
   final List<String> ids; // favourites snapshot, in order
   final String? collectionId, collectionName;
 
@@ -23,6 +24,7 @@ class HeroConfig {
     this.count = 5,
     this.autoplay = 10,
     this.showPlayed = true,
+    this.height = 360,
     this.ids = const [],
     this.collectionId,
     this.collectionName,
@@ -34,6 +36,7 @@ class HeroConfig {
     int? count,
     int? autoplay,
     bool? showPlayed,
+    double? height,
     List<String>? ids,
     String? collectionId,
     String? collectionName,
@@ -44,6 +47,7 @@ class HeroConfig {
         count: count ?? this.count,
         autoplay: autoplay ?? this.autoplay,
         showPlayed: showPlayed ?? this.showPlayed,
+        height: height ?? this.height,
         ids: ids ?? this.ids,
         collectionId: collectionId ?? this.collectionId,
         collectionName: collectionName ?? this.collectionName,
@@ -55,6 +59,7 @@ class HeroConfig {
         'count': count,
         'autoplay': autoplay,
         'showPlayed': showPlayed,
+        'height': height,
         'ids': ids,
         if (collectionId != null) 'collectionId': collectionId,
         if (collectionName != null) 'collectionName': collectionName,
@@ -66,6 +71,7 @@ class HeroConfig {
         count: ((j['count'] as num?) ?? 5).toInt().clamp(1, 12).toInt(),
         autoplay: ((j['autoplay'] as num?) ?? 10).toInt(),
         showPlayed: j['showPlayed'] != false,
+        height: ((j['height'] as num?) ?? 360).toDouble().clamp(240.0, 560.0).toDouble(),
         ids: [for (final e in (j['ids'] as List?) ?? const []) '$e'],
         collectionId: j['collectionId'] as String?,
         collectionName: j['collectionName'] as String?,

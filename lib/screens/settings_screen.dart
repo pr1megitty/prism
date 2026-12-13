@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
 import '../server_config.dart';
 import '../settings.dart';
 import '../theme.dart';
+import '../theme_sync.dart';
 import 'login_screen.dart';
 import '../seerr/seerr_client.dart';
 import 'hero_settings_screen.dart';
@@ -68,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(title.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                     color: kAccent,
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
@@ -136,6 +139,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: const Text('Needs markers from a server plugin such as Intro Skipper'),
               value: settings.skipButtons,
               onChanged: (v) => _changed(() => settings.skipButtons = v),
+            ),
+            SwitchListTile(
+              title: const Text('Match screen refresh rate to the video'),
+              subtitle: const Text('24 fps film plays on a 24, 48 or 72 Hz screen mode when the screen has one'),
+              value: settings.matchRefresh,
+              onChanged: (v) => _changed(() => settings.matchRefresh = v),
+            ),
+            if (Platform.isAndroid)
+              ListTile(
+                title: const Text('Smooth mode'),
+                subtitle: const Text('Less work per frame on weak phones'),
+                trailing: _dropdown<String>(
+                  settings.smoothMode,
+                  const {'auto': 'Automatic', 'on': 'On', 'off': 'Off'},
+                  (v) => _changed(() => settings.smoothMode = v),
+                ),
+              ),
+            ListTile(
+              title: const Text('Version to play'),
+              subtitle: const Text(
+                  'When a title has several files (4K and 1080p), Automatic picks the smallest one that still fills this screen'),
+              trailing: _dropdown<String>(
+                settings.versionPref,
+                const {'auto': 'Automatic', 'best': 'Highest quality'},
+                (v) => _changed(() => settings.versionPref = v),
+              ),
+            ),
+          ]),
+          _section('Appearance', [
+            SwitchListTile(
+              title: const Text('Use the server theme'),
+              subtitle: const Text('Copies colours and roundness from the PR1ME Jelly Theme plugin'),
+              value: settings.syncTheme,
+              onChanged: (v) async {
+                _changed(() => settings.syncTheme = v);
+                await themeSync.refresh();
+              },
+            ),
+            ListTile(
+              title: const Text('Text size'),
+              trailing: _dropdown<double>(
+                settings.textScale,
+                const {0.9: 'Small', 1.0: 'Normal', 1.15: 'Large', 1.3: 'Extra large'},
+                (v) => _changed(() => settings.setTextScale(v)),
+              ),
             ),
           ]),
           _section('Audio and subtitles', [

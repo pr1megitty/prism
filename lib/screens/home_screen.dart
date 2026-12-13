@@ -98,7 +98,7 @@ class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
       future: _f,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return Container(height: wide ? 470 : 400, color: const Color(0xFF240913));
+          return SizedBox(height: widget.config.height + 40);
         }
         final items = snap.data ?? const <Item>[];
         if (items.isEmpty) return const SizedBox(height: 16);
@@ -106,6 +106,7 @@ class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
           items: items,
           heading: widget.config.heading,
           autoplaySec: widget.config.autoplay,
+          bannerHeight: widget.config.height,
         );
       },
     );
@@ -194,7 +195,7 @@ class _ContinueHeroState extends State<_ContinueHero> {
               ),
             ),
           ),
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
@@ -215,7 +216,7 @@ class _ContinueHeroState extends State<_ContinueHero> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(label,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: kAccent,
                             fontSize: 12,
                             fontWeight: FontWeight.w800,

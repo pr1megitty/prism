@@ -8,6 +8,9 @@ import '../theme.dart';
 /// Bumped when you come back from browsing or playing, so Home refreshes.
 final ValueNotifier<int> libraryChanged = ValueNotifier<int>(0);
 
+/// Which main tab is showing (0 = Home). Lets animated parts rest while you are elsewhere.
+final ValueNotifier<int> shellTab = ValueNotifier<int>(0);
+
 String fmt(Duration d) {
   final h = d.inHours;
   final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -36,7 +39,14 @@ class PosterCard extends StatefulWidget {
   final Item item;
   final double width;
   final VoidCallback? onLongPress;
-  const PosterCard({super.key, required this.item, this.width = 130, this.onLongPress});
+  final bool showType; // show "2002 · Movie" under the title
+  const PosterCard({
+    super.key,
+    required this.item,
+    this.width = 130,
+    this.onLongPress,
+    this.showType = false,
+  });
 
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -70,13 +80,13 @@ class _PosterCardState extends State<PosterCard> {
                   aspectRatio: item.isWide ? 16 / 9 : 2 / 3,
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(kRadius * 0.75),
                       boxShadow: _hover
                           ? [BoxShadow(color: kAccent.withAlpha(90), blurRadius: 18)]
                           : const [],
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(kRadius * 0.75),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -106,7 +116,7 @@ class _PosterCardState extends State<PosterCard> {
                               child: Container(
                                 margin: const EdgeInsets.all(6),
                                 padding: const EdgeInsets.all(3),
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                     color: kAccent, shape: BoxShape.circle),
                                 child: const Icon(Icons.check, size: 12),
                               ),
@@ -127,8 +137,11 @@ class _PosterCardState extends State<PosterCard> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              if (item.subtitle.isNotEmpty)
-                Text(item.subtitle,
+              if (widget.showType || item.subtitle.isNotEmpty)
+                Text(
+                    widget.showType
+                        ? [if (item.year != null) '${item.year}', item.typeLabel].join('  ·  ')
+                        : item.subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white54, fontSize: 12)),
@@ -256,7 +269,7 @@ class _ItemRowState extends State<ItemRow> {
                 width: cw,
                 height: ch,
                 decoration: BoxDecoration(
-                    color: kSurface, borderRadius: BorderRadius.circular(12)),
+                    color: kSurface, borderRadius: BorderRadius.circular(kRadius * 0.75)),
               ),
             ),
           ),

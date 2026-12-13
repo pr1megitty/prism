@@ -24,6 +24,7 @@ class StreamInfo {
   final String type; // Video, Audio, Subtitle
   final String? codec, language, title, videoRange;
   final int? width, height, channels;
+  final double? fps;
   final bool isDefault, isForced, isExternal;
   StreamInfo({
     required this.index,
@@ -35,6 +36,7 @@ class StreamInfo {
     this.width,
     this.height,
     this.channels,
+    this.fps,
     this.isDefault = false,
     this.isForced = false,
     this.isExternal = false,
@@ -84,6 +86,25 @@ class TrickplayInfo {
   }
 }
 
+/// One playable version of a title (a movie can have a 4K and a 1080p file).
+class MediaSourceInfo {
+  final String id;
+  final String? name, container, videoCodec;
+  final int? width, height, bitrate, size;
+  final double? fps;
+  MediaSourceInfo({
+    required this.id,
+    this.name,
+    this.container,
+    this.videoCodec,
+    this.width,
+    this.height,
+    this.bitrate,
+    this.size,
+    this.fps,
+  });
+}
+
 class Item {
   final String id, name, type;
   final String? overview, seriesName, collectionType;
@@ -100,6 +121,8 @@ class Item {
   final List<Chapter> chapters;
   final List<StreamInfo> streams;
   final TrickplayInfo? trickplay;
+  final List<MediaSourceInfo> sources;
+  final DateTime? premiereDate;
 
   Item({
     required this.id,
@@ -130,6 +153,8 @@ class Item {
     this.chapters = const [],
     this.streams = const [],
     this.trickplay,
+    this.sources = const [],
+    this.premiereDate,
   });
 
   factory Item.fromJson(Map<String, dynamic> j) {
@@ -157,6 +182,7 @@ class Item {
             width: (s['Width'] as num?)?.toInt(),
             height: (s['Height'] as num?)?.toInt(),
             channels: (s['Channels'] as num?)?.toInt(),
+            fps: ((s['RealFrameRate'] ?? s['AverageFrameRate']) as num?)?.toDouble(),
             isDefault: s['IsDefault'] == true,
             isForced: s['IsForced'] == true,
             isExternal: s['IsExternal'] == true,
@@ -175,6 +201,29 @@ class Item {
         if (c is Map)
           Chapter('${c['Name'] ?? ''}',
               Duration(milliseconds: ((c['StartPositionTicks'] as num?) ?? 0) ~/ 10000)),
+    ];
+
+    final sources = <MediaSourceInfo>[
+      for (final ms in (j['MediaSources'] as List?) ?? const [])
+        if (ms is Map)
+          () {
+            final vs = ((ms['MediaStreams'] as List?) ?? const [])
+                .whereType<Map>()
+                .where((x) => x['Type'] == 'Video')
+                .toList();
+            final v = vs.isEmpty ? null : vs.first;
+            return MediaSourceInfo(
+              id: '${ms['Id']}',
+              name: ms['Name'] as String?,
+              container: ms['Container'] as String?,
+              size: (ms['Size'] as num?)?.toInt(),
+              bitrate: (ms['Bitrate'] as num?)?.toInt(),
+              videoCodec: v?['Codec'] as String?,
+              width: (v?['Width'] as num?)?.toInt(),
+              height: (v?['Height'] as num?)?.toInt(),
+              fps: ((v?['RealFrameRate'] ?? v?['AverageFrameRate']) as num?)?.toDouble(),
+            );
+          }(),
     ];
 
     return Item(
@@ -206,10 +255,30 @@ class Item {
       chapters: chapters,
       streams: streams,
       trickplay: TrickplayInfo.parse(j['Trickplay']),
+      sources: sources,
+      premiereDate: DateTime.tryParse('${j['PremiereDate'] ?? ''}'),
     );
   }
 
-  bool get isPlayable =>
+  /// Movie, Series, Collection, Episode...
+  String get typeLabel {
+    switch (type) {
+      case 'Movie':
+        return 'Movie';
+      case 'Series':
+        return 'Series';
+      case 'BoxSet':
+        return 'Collection';
+      case 'Episode':
+        return 'Episode';
+      case 'Season':
+        return 'Season';
+      default:
+        return type;
+    }
+  }
+
+  bool get isPlayable =
       type == 'Movie' || type == 'Episode' || type == 'Video' || type == 'MusicVideo';
 
   bool get isWide =>
@@ -370,8 +439,25 @@ class JellyfinApi {
         'SearchTerm': q,
         'Recursive': 'true',
         'IncludeItemTypes': 'Movie,Series,BoxSet',
-        'Limit': '60',
+        'Limit': '80',
         'Fields': 'Overview',
+      }));
+
+  Future<List<Item>> searchEpisodes(String q) async => _items(await _get(
+      '/Users/$userId/Items', {
+        'SearchTerm': q,
+        'Recursive': 'true',
+        'IncludeItemTypes': 'Episode',
+        'Limit': '20',
+        'Fields': 'Overview',
+      }));
+
+  /// Episodes that have not aired yet, for series in your libraries (needs the library to
+  /// keep unaired episodes, which Jellyfin does by default for shows with scheduled episodes).
+  Future<List<Item>> upcoming() async => _items(await _get('/Shows/Upcoming', {
+        'userId': userId!,
+        'limit': '100',
+        'Fields': 'AirTime,Overview',
       }));
 
   /// Intro / recap / credits markers. Empty list if the server has none.
@@ -630,8 +716,10 @@ class JellyfinApi {
       '$server/Items/$id/Images/$type?maxHeight=$h&quality=90&api_key=$token';
 
   /// Original file, untouched. This is the "never transcode" path.
-  String streamUrl(String id) =>
-      '$server/Videos/$id/stream?static=true&MediaSourceId=$id&api_key=$token';
+  String streamUrl(String id, {String? sourceId}) {
+    final s = sourceId ?? id;
+    return '$server/Videos/$s/stream?static=true&MediaSourceId=$s&api_key=$token';
+  }
 
   Map<String, dynamic> _pb(String id, int ticks, {bool paused = false}) => {
         'ItemId': id,

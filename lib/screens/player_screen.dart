@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../api/jellyfin_api.dart';
+import '../display/display_matcher.dart';
 import '../player/labels.dart';
 import '../player/panels.dart';
 import '../player/seek_bar.dart';
@@ -24,9 +26,14 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  bool get _android => Platform.isAndroid;
+  bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool get _smooth => _android && settings.smoothMode != 'off';
+
   late final Player player = Player(
     configuration: PlayerConfiguration(
-      bufferSize: settings.bufferMb * 1024 * 1024,
+      // phones have little memory to spare
+      bufferSize: (_smooth ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
       logLevel: MPVLogLevel.warn,
     ),
   );
@@ -40,17 +47,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   // What is playing
   late Item _item = widget.item;
-  Item? _full; // full details of the current item: chapters, streams, trickplay
+  Item? _full; // full details: chapters, streams, trickplay, versions
+  MediaSourceInfo? _source; // the version being played
+  String? _chosenSourceId;
   List<Segment> segments = [];
   List<Item> _episodes = [];
   String? _episodesSeason;
 
-  // Playback state
+  // Playback state. Time-like values live in notifiers, so only the widgets that show them
+  // rebuild, and a video that is just playing costs no interface work at all.
   Duration pos = Duration.zero, dur = Duration.zero, buffered = Duration.zero;
+  final ValueNotifier<Duration> _posN = ValueNotifier(Duration.zero);
+  final ValueNotifier<Duration> _durN = ValueNotifier(Duration.zero);
+  final ValueNotifier<Duration> _bufN = ValueNotifier(Duration.zero);
+  final ValueNotifier<Segment?> _segN = ValueNotifier(null);
+  Duration _lastPush = Duration.zero;
+  DateTime _lastBufPush = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPoke = DateTime.fromMillisecondsSinceEpoch(0);
+
   bool playing = false, showControls = true, buffering = true;
   late bool showDiag = settings.showDiagnostics;
   int vw = 0, vh = 0;
-  String decode = '', lastMsg = '';
+  String decode = '', displayNote = '', lastMsg = '';
   Tracks tracks = const Tracks();
 
   // UI state
@@ -66,7 +84,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _fullscreen = false;
   Timer? _hide, _report, _sleep, _toastT;
 
-  bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   int get _ticks => pos.inMicroseconds * 10;
 
   String _clean(String s) => s.replaceAll(RegExp(r'api_key=[^&\s"]+'), 'api_key=***');
@@ -74,7 +91,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _note(String m) {
     final c = _clean(m);
     debugPrint('[prism] $c');
-    if (mounted) setState(() => lastMsg = c);
+    lastMsg = c;
+    if (mounted && showDiag) setState(() {});
   }
 
   void _showToast(String t) {
@@ -91,14 +109,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (Platform.isAndroid) {
+    if (_android) {
       SystemChrome.setPreferredOrientations(
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     _subs.addAll([
-      player.stream.position.listen((v) => setState(() => pos = v)),
-      player.stream.duration.listen((v) => setState(() => dur = v)),
-      player.stream.buffer.listen((v) => setState(() => buffered = v)),
+      player.stream.position.listen(_onPos),
+      player.stream.duration.listen((v) {
+        dur = v;
+        _durN.value = v;
+      }),
+      player.stream.buffer.listen((v) {
+        buffered = v;
+        final now = DateTime.now();
+        if ((showControls || showDiag) && now.difference(_lastBufPush) > const Duration(seconds: 1)) {
+          _lastBufPush = now;
+          _bufN.value = v;
+        }
+      }),
       player.stream.playing.listen((v) {
         setState(() => playing = v);
         api.reportProgress(_item.id, _ticks, !v);
@@ -106,8 +134,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }),
       player.stream.buffering.listen((v) => setState(() => buffering = v)),
       player.stream.tracks.listen((v) => setState(() => tracks = v)),
-      player.stream.width.listen((v) => setState(() => vw = v ?? 0)),
-      player.stream.height.listen((v) => setState(() => vh = v ?? 0)),
+      player.stream.width.listen((v) {
+        vw = v ?? 0;
+        if (showDiag && mounted) setState(() {});
+      }),
+      player.stream.height.listen((v) {
+        vh = v ?? 0;
+        if (showDiag && mounted) setState(() {});
+      }),
       player.stream.completed.listen((c) {
         if (c) _onCompleted();
       }),
@@ -130,22 +164,110 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     api.reportStop(_item.id, _ticks);
     if (_fullscreen) windowManager.setFullScreen(false);
+    displayMatcher.restore();
     player.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (Platform.isAndroid) SystemChrome.setPreferredOrientations([]);
+    if (_android) SystemChrome.setPreferredOrientations([]);
     super.dispose();
+  }
+
+  /// Time moved. Only tell the interface when it can actually show it.
+  void _onPos(Duration v) {
+    pos = v;
+    final seg = _segmentAt(v);
+    if (seg != _segN.value) _segN.value = seg;
+    if ((showControls || showDiag) && (v - _lastPush).abs() >= const Duration(milliseconds: 250)) {
+      _lastPush = v;
+      _posN.value = v;
+    }
+  }
+
+  void _syncNotifiers() {
+    _lastPush = pos;
+    _posN.value = pos;
+    _bufN.value = buffered;
+  }
+
+  Segment? _segmentAt(Duration v) {
+    if (!settings.skipButtons) return null;
+    for (final s in segments) {
+      if (s.type != 'Intro' && s.type != 'Recap' && s.type != 'Outro') continue;
+      if (v >= s.start && v < s.end - const Duration(seconds: 1)) return s;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------ opening media
 
+  /// Which version of the file to play. Phones take the smallest one that still fills the screen,
+  /// so a 1080p phone never has to decode 4K when a 1080p copy exists. No transcoding involved.
+  MediaSourceInfo? _chooseSource(Item f) {
+    final s = f.sources;
+    if (s.isEmpty) return null;
+    if (s.length == 1) return s.first;
+    if (_chosenSourceId != null) {
+      for (final x in s) {
+        if (x.id == _chosenSourceId) return x;
+      }
+    }
+    MediaSourceInfo best() {
+      final l = [...s]..sort((a, b) {
+          final c = (b.width ?? 0).compareTo(a.width ?? 0);
+          return c != 0 ? c : (b.bitrate ?? 0).compareTo(a.bitrate ?? 0);
+        });
+      return l.first;
+    }
+
+    if (settings.versionPref == 'best' || !_android) return best();
+    final size = View.of(context).physicalSize;
+    final targetW = math.min(math.max(size.width, size.height), 1920.0);
+    final fits = s.where((x) => (x.width ?? 0) >= targetW * 0.9).toList()
+      ..sort((a, b) {
+        final c = (a.width ?? 0).compareTo(b.width ?? 0);
+        return c != 0 ? c : (a.bitrate ?? 0).compareTo(b.bitrate ?? 0);
+      });
+    return fits.isNotEmpty ? fits.first : best();
+  }
+
   Future<void> _open(Duration start) async {
     final it = _item;
     _note('opening ${it.name}');
-    _loadDetails(it);
+
+    // 1. Full details first: streams, chapters, seek thumbnails, versions.
+    Item? full = _full?.id == it.id ? _full : null;
+    if (full == null) {
+      try {
+        full = await api.item(it.id).timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      if (!mounted || _item.id != it.id) return;
+      if (full != null) setState(() => _full = full);
+    }
+    final f = full ?? it;
+    _loadExtras(f, it);
+    final src = _chooseSource(f);
+    _source = src;
+
+    // 2. Switch the screen to the video's frame rate.
+    final video = f.streams.where((s) => s.type == 'Video');
+    final fps = src?.fps ?? (video.isEmpty ? null : video.first.fps);
+    if (settings.matchRefresh && fps != null) {
+      final note = await displayMatcher.match(fps);
+      if (mounted && note.isNotEmpty) {
+        setState(() => displayNote = note);
+        _note(note);
+      }
+    }
+    if (!mounted || _item.id != it.id) return;
+
+    // 3. Decoder options, 4. open.
     await _applySettings();
     try {
       await player.open(
-        Media(api.streamUrl(it.id), start: start, httpHeaders: {'User-Agent': 'Prism/0.1'}),
+        Media(
+          api.streamUrl(it.id, sourceId: (src != null && src.id != it.id) ? src.id : null),
+          start: start,
+          httpHeaders: {'User-Agent': 'Prism/0.1'},
+        ),
         play: true,
       );
     } catch (e) {
@@ -163,28 +285,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {
       _item = it;
       _full = null;
+      _source = null;
+      _chosenSourceId = null;
       segments = [];
+      _segN.value = null;
       _panel = null;
       pos = Duration.zero;
       dur = Duration.zero;
       buffered = Duration.zero;
+      _posN.value = Duration.zero;
+      _durN.value = Duration.zero;
+      _bufN.value = Duration.zero;
     });
     final r = it.resumePosition;
     await _open(r > const Duration(seconds: 10) ? r : Duration.zero);
   }
 
-  void _loadDetails(Item it) {
-    api.item(it.id).then((f) {
-      if (!mounted || _item.id != it.id) return;
-      setState(() => _full = f);
-      final sid = f.seasonId ?? it.seasonId;
-      if (f.type == 'Episode' && sid != null && sid != _episodesSeason) {
-        _episodesSeason = sid;
-        api.children(sid).then((eps) {
-          if (mounted) setState(() => _episodes = eps);
-        }).catchError((_) {});
-      }
-    }).catchError((_) {});
+  Future<void> _switchSource(String id) async {
+    if (_source?.id == id) return;
+    final resume = pos;
+    _chosenSourceId = id;
+    setState(() => _panel = null);
+    await _open(resume);
+  }
+
+  void _loadExtras(Item f, Item it) {
+    final sid = f.seasonId ?? it.seasonId;
+    if (f.type == 'Episode' && sid != null && sid != _episodesSeason) {
+      _episodesSeason = sid;
+      api.children(sid).then((eps) {
+        if (mounted) setState(() => _episodes = eps);
+      }).catchError((_) {});
+    }
     api.segments(it.id).then((s) {
       if (mounted && _item.id == it.id) setState(() => segments = s);
     });
@@ -198,28 +330,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  /// Preferred languages from Settings, handed to mpv before the file opens.
-  Future<void> _applySettings() async {
+  Future<void> _prop(dynamic p, String k, String v) async {
     try {
-      final p = player.platform as dynamic;
-      if (settings.audioLang.isNotEmpty) {
-        await p.setProperty('alang', settings.audioLang);
+      await p.setProperty(k, v);
+    } catch (_) {}
+  }
+
+  /// Decoder and language options handed to mpv before the file opens.
+  Future<void> _applySettings() async {
+    final p = player.platform as dynamic;
+    if (_android && settings.hardwareDecoding) {
+      // direct-to-surface decoding first, copy-back only if that fails
+      await _prop(p, 'hwdec', 'mediacodec,mediacodec-copy');
+    }
+    if (_smooth) {
+      // cheapest scaling and no extra picture processing: less work per frame on weak GPUs
+      for (final e in const {
+        'scale': 'bilinear',
+        'cscale': 'bilinear',
+        'dscale': 'bilinear',
+        'dither-depth': 'no',
+        'correct-downscaling': 'no',
+        'linear-downscaling': 'no',
+        'sigmoid-upscaling': 'no',
+        'deband': 'no',
+        'interpolation': 'no',
+      }.entries) {
+        await _prop(p, e.key, e.value);
       }
-      if (settings.subLang == 'off') {
-        await p.setProperty('sid', 'no');
-      } else if (settings.subLang.isNotEmpty) {
-        await p.setProperty('slang', settings.subLang);
-      }
-    } catch (e) {
-      debugPrint('[prism] settings not applied: $e');
+    }
+    if (settings.audioLang.isNotEmpty) await _prop(p, 'alang', settings.audioLang);
+    if (settings.subLang == 'off') {
+      await _prop(p, 'sid', 'no');
+    } else if (settings.subLang.isNotEmpty) {
+      await _prop(p, 'slang', settings.subLang);
     }
   }
 
-  Future<void> _setDelay(String prop, double v) async {
-    try {
-      await (player.platform as dynamic).setProperty(prop, v.toStringAsFixed(2));
-    } catch (_) {}
-  }
+  Future<void> _setDelay(String prop, double v) => _prop(player.platform as dynamic, prop, v.toStringAsFixed(2));
 
   /// Ask mpv which decoder and codecs are really in use.
   Future<void> _probe() async {
@@ -228,21 +376,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final hw = await p.getProperty('hwdec-current');
       final vf = await p.getProperty('video-format');
       final ac = await p.getProperty('audio-codec-name');
-      if (mounted) setState(() => decode = 'hwdec=$hw  video=$vf  audio=$ac');
-      debugPrint('[prism] decode: hwdec=$hw video=$vf audio=$ac');
+      final fps = await p.getProperty('container-fps');
+      if (mounted) {
+        setState(() => decode = 'hwdec=$hw  video=$vf  audio=$ac  fps=$fps');
+      }
+      debugPrint('[prism] decode: hwdec=$hw video=$vf audio=$ac fps=$fps');
     } catch (_) {}
   }
 
   // ------------------------------------------------------------------ actions
-
-  Segment? get _activeSegment {
-    if (!settings.skipButtons) return null;
-    for (final s in segments) {
-      if (s.type != 'Intro' && s.type != 'Recap' && s.type != 'Outro') continue;
-      if (pos >= s.start && pos < s.end - const Duration(seconds: 1)) return s;
-    }
-    return null;
-  }
 
   String _segLabel(String type) {
     switch (type) {
@@ -266,17 +408,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// The mouse moved: show the controls and keep them up while it keeps moving.
+  void _poke() {
+    final now = DateTime.now();
+    if (now.difference(_lastPoke) < const Duration(milliseconds: 120)) return;
+    _lastPoke = now;
+    if (!showControls) {
+      _syncNotifiers();
+      setState(() => showControls = true);
+    }
+    _scheduleHide();
+  }
+
   void _toggleControls() {
     if (_panel != null) {
       setState(() => _panel = null);
       _scheduleHide();
       return;
     }
+    if (!showControls) _syncNotifiers();
     setState(() => showControls = !showControls);
     if (showControls) _scheduleHide();
   }
 
   void _togglePanel(String p) {
+    if (!showControls) _syncNotifiers();
     setState(() {
       _panel = _panel == p ? null : p;
       showControls = true;
@@ -289,6 +445,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (t < Duration.zero) t = Duration.zero;
     if (dur > Duration.zero && t > dur) t = dur;
     player.seek(t);
+    _syncNotifiers();
     setState(() => showControls = true);
     _scheduleHide();
   }
@@ -330,13 +487,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (mounted) setState(() => _fullscreen = v);
   }
 
-  /// Leaves fullscreen first, then goes back, so the page behind is never left half-sized.
+  /// Leaves fullscreen and restores the screen's refresh rate first, then goes back.
   Future<void> _leave() async {
     if (_fullscreen) {
       await windowManager.setFullScreen(false);
       _fullscreen = false;
       await Future.delayed(const Duration(milliseconds: 250));
     }
+    await displayMatcher.restore();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -366,6 +524,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return [
       codecName(s.codec),
       resolutionLabel(s.width, s.height),
+      if (s.fps != null) '${s.fps!.toStringAsFixed(s.fps! % 1 == 0 ? 0 : 3)} fps',
       if ((s.videoRange ?? '').isNotEmpty && s.videoRange != 'SDR') s.videoRange!,
     ].where((e) => e.isNotEmpty).join(' · ');
   }
@@ -477,33 +636,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _bottomBar() {
-    final rem = dur > pos ? dur - pos : Duration.zero;
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
-      child: Row(
-        children: [
-          SizedBox(
-              width: 64,
-              child: Text(fmt(pos), style: const TextStyle(color: Colors.white70))),
-          Expanded(
-            child: SeekBar(
-              position: pos,
-              duration: dur,
-              buffered: buffered,
-              itemId: _item.id,
-              trick: _full?.trickplay,
-              chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
-              onSeek: (d) {
-                player.seek(d);
-                _scheduleHide();
-              },
-            ),
-          ),
-          SizedBox(
-              width: 64,
-              child: Text('-${fmt(rem)}',
-                  textAlign: TextAlign.right, style: const TextStyle(color: Colors.white70))),
-        ],
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_posN, _durN, _bufN]),
+        builder: (context, _) {
+          final p = _posN.value, d = _durN.value;
+          final rem = d > p ? d - p : Duration.zero;
+          return Row(
+            children: [
+              SizedBox(
+                  width: 64,
+                  child: Text(fmt(p), style: const TextStyle(color: Colors.white70))),
+              Expanded(
+                child: SeekBar(
+                  position: p,
+                  duration: d,
+                  buffered: _bufN.value,
+                  itemId: _item.id,
+                  trick: _full?.trickplay,
+                  chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
+                  onSeek: (t) {
+                    player.seek(t);
+                    _posN.value = t;
+                    _scheduleHide();
+                  },
+                ),
+              ),
+              SizedBox(
+                  width: 64,
+                  child: Text('-${fmt(rem)}',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(color: Colors.white70))),
+            ],
+          );
+        },
       ),
     );
   }
@@ -519,6 +686,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           itemId: _item.id,
           onSeek: (d) {
             player.seek(d);
+            _syncNotifiers();
             setState(() => _panel = null);
             _scheduleHide();
           },
@@ -556,6 +724,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           onSleep: _setSleep,
           videoInfo: _videoInfo,
           decodeInfo: decode,
+          displayInfo: displayNote,
+          sources: _full?.sources ?? const [],
+          sourceId: _source?.id,
+          onSource: _switchSource,
           diag: showDiag,
           onDiag: (v) => setState(() => showDiag = v),
         );
@@ -580,25 +752,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
 
   Widget _diagBox() {
-    final ahead = (buffered - pos).inSeconds.clamp(0, 99999);
-    final state = buffering ? 'BUFFERING' : (playing ? 'playing' : 'paused');
-    final lines = [
-      'state: $state',
-      'time: ${fmt(pos)} / ${fmt(dur)}',
-      'buffered ahead: ${ahead}s',
-      'video: ${vw}x$vh',
-      if (decode.isNotEmpty) decode,
-      if (lastMsg.isNotEmpty) lastMsg,
-    ];
     return IgnorePointer(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 420),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-            color: Colors.black.withAlpha(166), borderRadius: BorderRadius.circular(8)),
-        child: Text(lines.join('\n'),
-            style: const TextStyle(
-                fontSize: 11, fontFamily: 'Consolas', color: Colors.limeAccent, height: 1.3)),
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_posN, _durN, _bufN]),
+        builder: (context, _) {
+          final ahead = (buffered - pos).inSeconds.clamp(0, 99999);
+          final state = buffering ? 'BUFFERING' : (playing ? 'playing' : 'paused');
+          final lines = [
+            'state: $state',
+            'time: ${fmt(_posN.value)} / ${fmt(_durN.value)}',
+            'buffered ahead: ${ahead}s',
+            'video: ${vw}x$vh',
+            if (decode.isNotEmpty) decode,
+            if (displayNote.isNotEmpty) displayNote,
+            if (lastMsg.isNotEmpty) lastMsg,
+          ];
+          return Container(
+            constraints: const BoxConstraints(maxWidth: 440),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+                color: Colors.black.withAlpha(166), borderRadius: BorderRadius.circular(8)),
+            child: Text(lines.join('\n'),
+                style: const TextStyle(
+                    fontSize: 11, fontFamily: 'Consolas', color: Colors.limeAccent, height: 1.3)),
+          );
+        },
       ),
     );
   }
@@ -609,7 +787,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final style = settings.subStyle;
-    final seg = _activeSegment;
     final panel = _panelWidget();
 
     return PopScope(
@@ -624,6 +801,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           final k = e.logicalKey;
           if (k == LogicalKeyboardKey.space) {
             player.playOrPause();
+            _poke();
           } else if (k == LogicalKeyboardKey.arrowRight) {
             _seekBy(10);
           } else if (k == LogicalKeyboardKey.arrowLeft) {
@@ -649,126 +827,135 @@ class _PlayerScreenState extends State<PlayerScreen> {
         },
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              Video(
-                controller: controller,
-                controls: NoVideoControls,
-                fit: _fill ? BoxFit.cover : BoxFit.contain,
-                subtitleViewConfiguration: SubtitleViewConfiguration(
-                  style: style.textStyle(),
-                  padding: EdgeInsets.fromLTRB(24, 0, 24, style.bottomPadding),
+          body: MouseRegion(
+            // moving the mouse brings the controls back; with them hidden the cursor hides too
+            cursor: (_desktop && !showControls && playing) ? SystemMouseCursors.none : MouseCursor.defer,
+            onHover: (_) => _poke(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Video(
+                  controller: controller,
+                  controls: NoVideoControls,
+                  fit: _fill ? BoxFit.cover : BoxFit.contain,
+                  subtitleViewConfiguration: SubtitleViewConfiguration(
+                    style: style.textStyle(),
+                    padding: EdgeInsets.fromLTRB(24, 0, 24, style.bottomPadding),
+                  ),
                 ),
-              ),
-              // Gestures: tap, double tap, hold for 2x, pinch to fill or original.
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
-                onDoubleTap: () {
-                  if (_desktop) {
-                    _setFullscreen(!_fullscreen);
-                  } else {
-                    _seekBy(_tapX < width / 2 ? -10 : 10);
-                  }
-                },
-                onLongPressStart: (_) => _setBoost(true),
-                onLongPressEnd: (_) => _setBoost(false),
-                onLongPressCancel: () => _setBoost(false),
-                onScaleStart: (_) => _pinch = 1.0,
-                onScaleUpdate: (d) {
-                  if (d.scale != 1.0) _pinch = d.scale;
-                },
-                onScaleEnd: (_) {
-                  if (_pinch > 1.12) {
-                    _setFill(true);
-                  } else if (_pinch < 0.9) {
-                    _setFill(false);
-                  }
-                  _pinch = 1.0;
-                },
-              ),
-              if (buffering) const Center(child: CircularProgressIndicator()),
-              // Controls
-              AnimatedOpacity(
-                opacity: showControls ? 1 : 0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !showControls,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black87,
-                                Colors.transparent,
-                                Colors.transparent,
-                                Colors.black87
-                              ],
-                              stops: [0, 0.25, 0.7, 1],
+                // Gestures: tap, double tap, hold for 2x, pinch to fill or original.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggleControls,
+                  onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
+                  onDoubleTap: () {
+                    if (_desktop) {
+                      _setFullscreen(!_fullscreen);
+                    } else {
+                      _seekBy(_tapX < width / 2 ? -10 : 10);
+                    }
+                  },
+                  onLongPressStart: (_) => _setBoost(true),
+                  onLongPressEnd: (_) => _setBoost(false),
+                  onLongPressCancel: () => _setBoost(false),
+                  onScaleStart: (_) => _pinch = 1.0,
+                  onScaleUpdate: (d) {
+                    if (d.scale != 1.0) _pinch = d.scale;
+                  },
+                  onScaleEnd: (_) {
+                    if (_pinch > 1.12) {
+                      _setFill(true);
+                    } else if (_pinch < 0.9) {
+                      _setFill(false);
+                    }
+                    _pinch = 1.0;
+                  },
+                ),
+                if (buffering) const Center(child: CircularProgressIndicator()),
+                // Controls
+                AnimatedOpacity(
+                  opacity: showControls ? 1 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !showControls,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black87,
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Colors.black87
+                                ],
+                                stops: [0, 0.25, 0.7, 1],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      SafeArea(
-                        child: Column(
-                          children: [
-                            _topBar(),
-                            const Spacer(),
-                            _centerControls(),
-                            const Spacer(),
-                            _bottomBar(),
-                          ],
+                        SafeArea(
+                          child: Column(
+                            children: [
+                              _topBar(),
+                              const Spacer(),
+                              _centerControls(),
+                              const Spacer(),
+                              _bottomBar(),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (panel != null)
-                        Positioned(
-                          top: 88,
-                          right: 28,
-                          child: SafeArea(child: panel),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_boost)
-                Align(
-                  alignment: const Alignment(0, -0.7),
-                  child: IgnorePointer(child: _pill('2×  Fast forward')),
-                ),
-              if (_toast != null)
-                Align(
-                  alignment: const Alignment(0, -0.55),
-                  child: IgnorePointer(child: _pill(_toast!)),
-                ),
-              if (seg != null)
-                Positioned(
-                  right: 28,
-                  bottom: 120,
-                  child: FilledButton.icon(
-                    onPressed: () => player.seek(seg.end),
-                    icon: const Icon(Icons.skip_next_rounded),
-                    label: Text(_segLabel(seg.type)),
-                    style: FilledButton.styleFrom(minimumSize: const Size(150, 46)),
-                  ),
-                ),
-              if (showDiag)
-                SafeArea(
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 12, bottom: 90),
-                      child: _diagBox(),
+                        if (panel != null)
+                          Positioned(
+                            top: 88,
+                            right: 28,
+                            child: SafeArea(child: panel),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+                if (_boost)
+                  Align(
+                    alignment: const Alignment(0, -0.7),
+                    child: IgnorePointer(child: _pill('2×  Fast forward')),
+                  ),
+                if (_toast != null)
+                  Align(
+                    alignment: const Alignment(0, -0.55),
+                    child: IgnorePointer(child: _pill(_toast!)),
+                  ),
+                Positioned(
+                  right: 28,
+                  bottom: 120,
+                  child: ValueListenableBuilder<Segment?>(
+                    valueListenable: _segN,
+                    builder: (context, seg, _) => seg == null
+                        ? const SizedBox.shrink()
+                        : FilledButton.icon(
+                            onPressed: () => player.seek(seg.end),
+                            icon: const Icon(Icons.skip_next_rounded),
+                            label: Text(_segLabel(seg.type)),
+                            style: FilledButton.styleFrom(minimumSize: const Size(150, 46)),
+                          ),
+                  ),
+                ),
+                if (showDiag)
+                  SafeArea(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12, bottom: 90),
+                        child: _diagBox(),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

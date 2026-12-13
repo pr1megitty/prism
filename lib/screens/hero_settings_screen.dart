@@ -3,11 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/jellyfin_api.dart';
 import '../server_config.dart';
 import '../theme.dart';
+import '../widgets/media_widgets.dart';
 import '../widgets/seg.dart';
-
-// Fallback notifier if another file doesn't already export `libraryChanged`.
-// If another file already defines `libraryChanged`, remove this line and import that file instead.
-final ValueNotifier<int> libraryChanged = ValueNotifier<int>(0);
 
 /// Admin only: decides what the home banner shows for everyone on this server.
 class HeroSettingsScreen extends StatefulWidget {
@@ -136,7 +133,7 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
         child: Text(t.toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
                 color: kAccent, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
       );
 
@@ -285,6 +282,19 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                       value: _c.count,
                       options: const [(3, Text('3')), (5, Text('5')), (7, Text('7')), (10, Text('10'))],
                       onChanged: (v) => setState(() => _c = _c.copyWith(count: v)),
+                    ),
+                  ),
+                  _row(
+                    'Banner height',
+                    Seg<double>(
+                      value: _c.height,
+                      options: const [
+                        (280.0, Text('Small')),
+                        (360.0, Text('Normal')),
+                        (440.0, Text('Large')),
+                        (520.0, Text('Huge')),
+                      ],
+                      onChanged: (v) => setState(() => _c = _c.copyWith(height: v)),
                     ),
                   ),
                   _row(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import 'list_screen.dart';
 import '../seerr/seerr_client.dart';
 import '../seerr/seerr_widgets.dart';
 import '../theme.dart';
@@ -26,6 +27,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
   bool _connecting = false;
   String? _connectError;
   Future<List<SeerrRequest>>? _reqF;
+  Future<List<Item>>? _upF;
 
   @override
   void initState() {
@@ -64,6 +66,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
       setState(() {
         _reload++;
         _reqF = null;
+        _upF = null;
       });
     }
   }
@@ -151,7 +154,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
       ]);
 
   Widget _connectCard() => _center([
-        const Icon(Icons.link, size: 56, color: kAccent),
+        Icon(Icons.link, size: 56, color: kAccent),
         const SizedBox(height: 16),
         const Text('Connect to Seerr',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
@@ -258,10 +261,109 @@ class _RequestsScreenState extends State<RequestsScreen> {
     );
   }
 
+
+  // ------------------------------------------------------------------ upcoming
+
+  Widget _gate(Widget Function() content) {
+    if (!seerr.configured) return _notConfigured();
+    if (!seerr.connected) return _connectCard();
+    return content();
+  }
+
+  static const _wd = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  static const _mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /// Next episodes of the series and anime on your server, grouped by air date.
+  Widget _upcoming() {
+    _upF ??= api.upcoming();
+    return FutureBuilder<List<Item>>(
+      future: _upF,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Center(
+            child: Text('${snap.error}'.replaceFirst('Exception: ', ''),
+                style: const TextStyle(color: Colors.white54)),
+          );
+        }
+        final list = [
+          for (final e in snap.data ?? const <Item>[])
+            if (e.premiereDate != null) e,
+        ]..sort((a, b) => a.premiereDate!.compareTo(b.premiereDate!));
+        if (list.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No upcoming episodes yet.\nThey show up here when your server knows a series has a new episode coming.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, height: 1.5),
+              ),
+            ),
+          );
+        }
+        final days = <DateTime, List<Item>>{};
+        for (final e in list) {
+          final d = e.premiereDate!.toLocal();
+          days.putIfAbsent(DateTime(d.year, d.month, d.day), () => []).add(e);
+        }
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+          children: [
+            for (final entry in days.entries)
+              Padding(
+                padding: const EdgeInsets.only(top: 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 3,
+                          height: 20,
+                          decoration: BoxDecoration(
+                              color: Colors.white, borderRadius: BorderRadius.circular(2)),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '${_wd[entry.key.weekday - 1]}, ${_mo[entry.key.month - 1]} ${entry.key.day}',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                        ),
+                        if (entry.key == today)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: statusChip('Today', kAccent),
+                          )
+                        else if (entry.key == today.add(const Duration(days: 1)))
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: statusChip('Tomorrow', Colors.white70),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 18,
+                      runSpacing: 22,
+                      children: [for (final e in entry.value) _UpcomingCard(item: e)],
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _main() {
-    final searching = _q.text.trim().isNotEmpty;
+    final searching = seerr.connected && _q.text.trim().isNotEmpty;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: SafeArea(
         child: Column(
           children: [
@@ -272,7 +374,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                   const Text('Requests',
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
                   const Spacer(),
-                  if (seerr.displayName != null)
+                  if (seerr.connected && seerr.displayName != null)
                     statusChip('Signed in as ${seerr.displayName}', Colors.white70),
                   IconButton(
                     tooltip: 'Refresh',
@@ -282,6 +384,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                 ],
               ),
             ),
+            if (seerr.connected)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: TextField(
@@ -312,11 +415,15 @@ class _RequestsScreenState extends State<RequestsScreen> {
                           child: TabBar(
                             isScrollable: true,
                             tabAlignment: TabAlignment.start,
-                            tabs: [Tab(text: 'Discover'), Tab(text: 'My requests')],
+                            tabs: [Tab(text: 'Discover'), Tab(text: 'My requests'), Tab(text: 'Upcoming')],
                           ),
                         ),
                         Expanded(
-                          child: TabBarView(children: [_discover(), _myRequests()]),
+                          child: TabBarView(children: [
+                            _gate(_discover),
+                            _gate(_myRequests),
+                            _upcoming(),
+                          ]),
                         ),
                       ],
                     ),
@@ -330,8 +437,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_ready) return const Center(child: CircularProgressIndicator());
-    if (!seerr.configured) return _notConfigured();
-    if (!seerr.connected) return _connectCard();
     return _main();
   }
 }
@@ -405,6 +510,68 @@ class _RequestTile extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+class _UpcomingCard extends StatelessWidget {
+  final Item item;
+  const _UpcomingCard({required this.item});
+
+  Future<void> _open(BuildContext context) async {
+    final id = item.seriesId;
+    if (id == null) return;
+    try {
+      final series = await api.item(id);
+      if (context.mounted) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ListScreen(parent: series)));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sid = item.seriesId ?? item.id;
+    final ep = item.seasonNo == 0
+        ? 'Special'
+        : 'S${item.seasonNo ?? '?'}:E${item.episodeNo ?? '?'}';
+    final width = (MediaQuery.of(context).size.width - 48).clamp(220.0, 440.0).toDouble();
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(kRadius),
+        onTap: () => _open(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(kRadius),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.network(
+                  api.imageUrl(sid, type: 'Backdrop', h: 400),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Image.network(
+                    api.imageUrl(sid, h: 400),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(color: kSurface),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(item.seriesName ?? item.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text('$ep - ${item.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          ],
+        ),
+      ),
     );
   }
 }

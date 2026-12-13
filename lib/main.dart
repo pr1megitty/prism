@@ -6,10 +6,12 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'api/jellyfin_api.dart';
+import 'display/display_matcher.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'theme_sync.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +21,10 @@ Future<void> main() async {
   }
   await api.load();
   await settings.load();
+  await themeSync.loadCached(); // last known theme, so the first frame already has the right colours
   runApp(const PrismApp());
+  themeSync.refresh(); // then check the server for changes
+  displayMatcher.highRefresh(); // phones: use the fastest screen mode for the interface
 }
 
 /// Lets you drag lists with the mouse on Windows, not only with touch.
@@ -38,12 +43,25 @@ class PrismApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Prism',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      scrollBehavior: PrismScrollBehavior(),
-      home: api.isLoggedIn ? const AppShell() : const LoginScreen(),
+    return ValueListenableBuilder<int>(
+      valueListenable: paletteVersion,
+      builder: (context, version, _) => KeyedSubtree(
+        key: ValueKey('palette$version'),
+        child: MaterialApp(
+          title: 'Prism',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          scrollBehavior: PrismScrollBehavior(),
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: settings.textScaleN,
+            builder: (context, scale, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+          home: api.isLoggedIn ? const AppShell() : const LoginScreen(),
+        ),
+      ),
     );
   }
 }

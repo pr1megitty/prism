@@ -202,7 +202,7 @@ class _DetailScreenState extends State<DetailScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(kicker,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kAccent, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
           ),
         Text(item.name,
@@ -287,7 +287,7 @@ class _DetailScreenState extends State<DetailScreen> {
               ),
             ),
           ),
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
