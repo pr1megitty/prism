@@ -208,7 +208,7 @@ class Item {
         if (ms is Map)
           () {
             final vs = ((ms['MediaStreams'] as List?) ?? const [])
-                .whereType()
+                .whereType<Map>()
                 .where((x) => x['Type'] == 'Video')
                 .toList();
             final v = vs.isEmpty ? null : vs.first;
@@ -664,7 +664,7 @@ class JellyfinApi {
 
   /// Reads the Prism settings the admin saved on the server (see [writeServerJson]).
   /// Returns null when the server could not be reached.
-  Future>?> readServerJsons(List<String> keys) async {
+  Future<Map<String, Map<String, dynamic>>?> readServerJsons(List<String> keys) async {
     try {
       final r = await http.get(Uri.parse('$server/Branding/Configuration'));
       if (r.statusCode != 200) return null;
@@ -738,4 +738,3 @@ class JellyfinApi {
 }
 
 final api = JellyfinApi();
-```[cite: 22]
