@@ -181,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Text size'),
               trailing: _dropdown<double>(
                 settings.textScale,
-                const {0.9: 'Small', 1.0: 'Normal', 1.15: 'Large', 1.3: 'Extra large'},
+                {0.9: 'Small', 1.0: 'Normal', 1.15: 'Large', 1.3: 'Extra large'},
                 (v) => _changed(() => settings.setTextScale(v)),
               ),
             ),

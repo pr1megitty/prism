@@ -10,6 +10,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install unzip
+        shell: pwsh
+        run: choco install unzip -y
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
