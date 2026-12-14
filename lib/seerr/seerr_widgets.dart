@@ -449,7 +449,7 @@ class _SeerrDetailState extends State<_SeerrDetail> {
                           FilledButton.icon(
                             onPressed: () => _play(it),
                             icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Play in Prism'),
+                            label: const Text('Play in PR1ME'),
                             style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
                           ),
                         if (!blocked)
@@ -502,7 +502,7 @@ Future<void> showSeerrServerDialog(BuildContext context) async {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Saved on your Jellyfin server, so everyone who signs in to Prism gets Requests automatically. '
+                'Saved on your Jellyfin server, so everyone who signs in to PR1ME gets Requests automatically. '
                 'Each person is signed in to Seerr with their own Jellyfin account. No API key is shared.',
                 style: TextStyle(color: Colors.white60, height: 1.4, fontSize: 13),
               ),

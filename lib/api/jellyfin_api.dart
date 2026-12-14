@@ -23,7 +23,7 @@ class StreamInfo {
   final int index;
   final String type; // Video, Audio, Subtitle
   final String? codec, language, title, videoRange;
-  final int? width, height, channels;
+  final int? width, height, channels, bitDepth;
   final double? fps;
   final bool isDefault, isForced, isExternal;
   StreamInfo({
@@ -37,6 +37,7 @@ class StreamInfo {
     this.height,
     this.channels,
     this.fps,
+    this.bitDepth,
     this.isDefault = false,
     this.isForced = false,
     this.isExternal = false,
@@ -183,6 +184,7 @@ class Item {
             height: (s['Height'] as num?)?.toInt(),
             channels: (s['Channels'] as num?)?.toInt(),
             fps: ((s['RealFrameRate'] ?? s['AverageFrameRate']) as num?)?.toDouble(),
+            bitDepth: (s['BitDepth'] as num?)?.toInt(),
             isDefault: s['IsDefault'] == true,
             isForced: s['IsForced'] == true,
             isExternal: s['IsExternal'] == true,
@@ -319,7 +321,7 @@ class Segment {
   Segment(this.type, this.start, this.end);
 }
 
-/// Prism keeps the server-wide Seerr address as a one-line comment inside Jellyfin's
+/// PR1ME keeps the server-wide Seerr address as a one-line comment inside Jellyfin's
 /// Custom CSS (Dashboard > General). Every client can read it without logging in.
 final RegExp _seerrMarker = RegExp(r'/\*\s*prism:seerr=(\S+?)\s*\*/');
 
@@ -348,7 +350,7 @@ class JellyfinApi {
   }
 
   String get _authValue =>
-      'MediaBrowser Client="Prism", Device="${Platform.operatingSystem}", '
+      'MediaBrowser Client="PR1ME", Device="${Platform.operatingSystem}", '
       'DeviceId="$deviceId", Version="0.1.0"'
       '${token != null ? ', Token="$token"' : ''}';
 
@@ -662,7 +664,7 @@ class JellyfinApi {
 
   // ---------------------------------------------------------------- server-wide JSON settings
 
-  /// Reads the Prism settings the admin saved on the server (see [writeServerJson]).
+  /// Reads the PR1ME settings the admin saved on the server (see [writeServerJson]).
   /// Returns null when the server could not be reached.
   Future<Map<String, Map<String, dynamic>>?> readServerJsons(List<String> keys) async {
     try {
@@ -686,7 +688,7 @@ class JellyfinApi {
   }
 
   /// Admin only. Saves (or removes, with null) one named setting on the Jellyfin server,
-  /// as a comment in its Custom CSS that every Prism app can read.
+  /// as a comment in its Custom CSS that every PR1ME app can read.
   Future<void> writeServerJson(String key, Map<String, dynamic>? value) async {
     final cfg = Map<String, dynamic>.from(await _get('/System/Configuration/branding') as Map);
     final re = RegExp('/\\*\\s*prism:$key=(\\S*?)\\s*\\*/');

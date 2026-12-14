@@ -138,7 +138,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
         Text(
           api.isAdmin
               ? 'Add your Seerr address once and everyone on this server can request movies and shows.'
-              : 'Ask the server admin to connect Seerr in Prism settings.',
+              : 'Ask the server admin to connect Seerr in PR1ME settings.',
           textAlign: TextAlign.center,
           style: const TextStyle(color: Colors.white60, height: 1.4),
         ),
@@ -160,7 +160,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         Text(
-          'Prism signs you in to Seerr with your Jellyfin account (${api.userName}). '
+          'PR1ME signs you in to Seerr with your Jellyfin account (${api.userName}). '
           'Enter your Jellyfin password once. It is not stored.',
           textAlign: TextAlign.center,
           style: const TextStyle(color: Colors.white60, height: 1.4),

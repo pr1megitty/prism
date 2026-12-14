@@ -195,7 +195,7 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                       children: [
                         const Text(
                           'Favourite the titles you want on the banner in your own account, then press the button. '
-                          'Prism saves that list on the server for everyone.',
+                          'PR1ME saves that list on the server for everyone.',
                           style: TextStyle(color: Colors.white60, height: 1.4),
                         ),
                         const SizedBox(height: 14),

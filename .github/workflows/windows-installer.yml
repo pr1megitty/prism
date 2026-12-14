@@ -29,10 +29,10 @@ jobs:
           ./scripts/build-installer.ps1 -Version ${{ steps.ver.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
-          name: Prism-Setup
-          path: dist/Prism-Setup-*.exe
+          name: PR1ME-Setup
+          path: dist/PR1ME-Setup-*.exe
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Prism-Setup-*.exe
+          files: dist/PR1ME-Setup-*.exe

@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Icon(Icons.blur_on, size: 64, color: kAccent),
               const SizedBox(height: 8),
-              const Text('Prism',
+              const Text('PR1ME',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
               const Text('Direct play. Everything.',

@@ -9,7 +9,7 @@ import 'settings.dart';
 import 'theme.dart';
 
 /// Copies the look of the PR1ME Jelly Theme plugin (accent colour, page background, glass strength,
-/// corner roundness) from the Jellyfin server, so Prism and the web UI match.
+/// corner roundness) from the Jellyfin server, so PR1ME and the web UI match.
 /// The plugin publishes its settings as CSS variables at /pr1mejellytheme/theme.css.
 class ThemeSync {
   Future<void> loadCached() async {

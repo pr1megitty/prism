@@ -148,12 +148,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (Platform.isAndroid)
               ListTile(
-                title: const Text('Smooth mode'),
-                subtitle: const Text('Less work per frame on weak phones'),
+                title: const Text('Video decoder'),
+                subtitle: const Text('If a video shows garbled frames or stutters, try another option'),
                 trailing: _dropdown<String>(
-                  settings.smoothMode,
-                  const {'auto': 'Automatic', 'on': 'On', 'off': 'Off'},
-                  (v) => _changed(() => settings.smoothMode = v),
+                  settings.androidDecoder,
+                  const {
+                    'auto': 'Automatic',
+                    'direct': 'Hardware (direct)',
+                    'copy': 'Hardware (compatible)',
+                    'software': 'Software',
+                  },
+                  (v) => _changed(() => settings.androidDecoder = v),
                 ),
               ),
             ListTile(
@@ -285,8 +290,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('Prism 0.2'),
-              subtitle: Text('Direct play only. Prism never asks your server to transcode.'),
+              title: Text('PR1ME 0.7'),
+              subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
           ]),
           const Padding(

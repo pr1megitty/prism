@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -205,6 +206,14 @@ class TracksPanel extends StatefulWidget {
 typedef _Entry = ({String id, String label, VoidCallback pick});
 
 class _TracksPanelState extends State<TracksPanel> {
+  static const String _imgNote = ' · image, not shown';
+
+  /// Picture subtitles (Blu-ray PGS, DVD) can't be drawn on phones.
+  bool _isImageSub(String? c) =>
+      Platform.isAndroid &&
+      const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}
+          .contains((c ?? '').toLowerCase());
+
   late bool _audio = widget.startOnAudio;
   String? _selA, _selS;
   late SubStyle _style = widget.style;
@@ -258,7 +267,9 @@ class _TracksPanelState extends State<TracksPanel> {
         i++;
         out.add((
           id: t.id,
-          label: s != null ? subtitleStreamLabel(s) : _fallback(t.title, t.language, t.id),
+          label: s != null
+              ? subtitleStreamLabel(s) + (_isImageSub(s.codec) ? _imgNote : '')
+              : _fallback(t.title, t.language, t.id),
           pick: () {
             widget.player.setSubtitleTrack(t);
             setState(() => _selS = t.id);
@@ -269,7 +280,7 @@ class _TracksPanelState extends State<TracksPanel> {
     return out;
   }
 
-  Widget _row(String label, bool selected, VoidCallback onTap) => InkWell(
+  Widget _row(String label, bool selected, VoidCallback? onTap) => InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -280,6 +291,7 @@ class _TracksPanelState extends State<TracksPanel> {
                 child: Text(label,
                     style: TextStyle(
                         fontSize: 15,
+                        color: onTap == null ? Colors.white38 : null,
                         fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
               ),
             ],
@@ -346,7 +358,8 @@ class _TracksPanelState extends State<TracksPanel> {
                     padding: EdgeInsets.all(20),
                     child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
                   ),
-                for (final e in entries) _row(e.label, e.id == curId, e.pick),
+                for (final e in entries)
+                  _row(e.label, e.id == curId, e.label.endsWith(_imgNote) ? null : e.pick),
                 const Divider(height: 22, indent: 20, endIndent: 20, color: Colors.white12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),

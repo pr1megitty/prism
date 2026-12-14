@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 
 /// Changes the screen's refresh rate to suit the video (24 fps film on 24/48/72 Hz, and so on),
 /// like Jellyfin Media Player does. On phones it asks Android for the matching display mode.
-/// On Windows it switches the primary display for as long as Prism runs: if Prism closes,
+/// On Windows it switches the primary display for as long as PR1ME runs: if PR1ME closes,
 /// Windows puts the old mode back by itself.
 class DisplayMatcher {
   static const MethodChannel _ch = MethodChannel('prism/display');

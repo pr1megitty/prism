@@ -48,7 +48,7 @@ class PrismApp extends StatelessWidget {
       builder: (context, version, _) => KeyedSubtree(
         key: ValueKey('palette$version'),
         child: MaterialApp(
-          title: 'Prism',
+          title: 'PR1ME',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
           scrollBehavior: PrismScrollBehavior(),

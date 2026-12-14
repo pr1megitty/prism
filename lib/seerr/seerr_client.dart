@@ -233,7 +233,7 @@ class SeerrClient {
     await setUrl(url.isEmpty ? null : url);
   }
 
-  /// Called right after a Prism sign-in, while the password is still at hand.
+  /// Called right after a PR1ME sign-in, while the password is still at hand.
   Future<void> autoConnect(String username, String password) async {
     try {
       await syncServerConfig();

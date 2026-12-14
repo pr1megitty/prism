@@ -1,13 +1,14 @@
-; Inno Setup script for Prism. Builds one Setup.exe that installs and starts Prism, and adds
-; Prism to "Apps & features" so it can be uninstalled normally.
+; Inno Setup script for PR1ME. Builds one Setup.exe that installs and starts PR1ME, and adds
+; PR1ME to "Apps & features" so it can be uninstalled normally.
 ; Build:  iscc /DMyAppVersion=0.6.0 installer\prism.iss   (or run scripts\build-installer.ps1)
 
-#define MyAppName "Prism"
+#define MyAppName "PR1ME"
 #ifndef MyAppVersion
   #define MyAppVersion "0.6.0"
 #endif
 #define MyAppPublisher "PR1ME"
-#define MyAppExeName "prism.exe"
+#define BuiltExeName "prism.exe"
+#define MyAppExeName "PR1ME.exe"
 #define BuildDir "..\build\windows\x64\runner\Release"
 
 [Setup]
@@ -26,7 +27,7 @@ DisableProgramGroupPage=yes
 DisableReadyPage=yes
 DisableFinishedPage=yes
 OutputDir=..\dist
-OutputBaseFilename=Prism-Setup-{#MyAppVersion}
+OutputBaseFilename=PR1ME-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -36,12 +37,19 @@ CloseApplications=yes
 RestartApplications=no
 
 [Files]
-Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Excludes: "{#BuiltExeName}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#BuildDir}\{#BuiltExeName}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
+
+[InstallDelete]
+; clean up what the older "Prism" installs left behind
+Type: files; Name: "{app}\prism.exe"
+Type: files; Name: "{autodesktop}\Prism.lnk"
+Type: files; Name: "{autoprograms}\Prism.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Run]
-; starts Prism as soon as the install finishes
+; starts PR1ME as soon as the install finishes
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifsilent

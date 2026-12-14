@@ -1,7 +1,11 @@
 package lol.pr1me.prism
 
+import android.content.Context
+import android.media.AudioManager
 import android.os.Build
+import android.provider.Settings
 import android.view.Display
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -10,31 +14,90 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Lets the app pick the screen's refresh rate:
- *  - highRefresh: the fastest mode (90/120 Hz) for the interface
- *  - matchFps:    the mode that divides evenly by the video's frame rate (24 fps film -> 24/48/72 Hz)
- * Both only choose among modes with the same resolution, so nothing flickers or rescales.
+ * Two small bridges to the phone:
+ *
+ * prism/display  - the screen's refresh rate
+ *   highRefresh: the fastest mode (90/120 Hz) for the interface
+ *   matchFps:    the mode that divides evenly by the video's frame rate (24 fps film -> 24/48/72 Hz)
+ *   Both only choose among modes with the same resolution, so nothing flickers or rescales.
+ *
+ * prism/device   - volume and brightness for the swipe gestures in the player
+ *   Volume is the media volume. Brightness only changes this app's window.
  */
 class MainActivity : FlutterActivity() {
-    private val channelName = "prism/display"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "highRefresh" -> {
-                        runOnUiThread { applyMode(null) }
-                        result.success(true)
-                    }
-                    "matchFps" -> {
-                        val fps = call.argument<Double>("fps") ?: 0.0
-                        runOnUiThread { applyMode(fps) }
-                        result.success(true)
-                    }
-                    else -> result.notImplemented()
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        MethodChannel(messenger, "prism/display").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "highRefresh" -> {
+                    runOnUiThread { applyMode(null) }
+                    result.success(true)
                 }
+                "matchFps" -> {
+                    val fps = call.argument<Double>("fps") ?: 0.0
+                    runOnUiThread { applyMode(fps) }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
             }
+        }
+
+        MethodChannel(messenger, "prism/device").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getVolume" -> {
+                    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    result.success(if (max > 0) cur.toDouble() / max else 0.0)
+                }
+                "setVolume" -> {
+                    val v = call.argument<Double>("value") ?: 0.0
+                    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    am.setStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        (v * max).roundToInt().coerceIn(0, max),
+                        0
+                    )
+                    result.success(true)
+                }
+                "getBrightness" -> {
+                    val b = window.attributes.screenBrightness
+                    if (b >= 0f) {
+                        result.success(b.toDouble())
+                    } else {
+                        // -1 means "follow the system setting", so read that one
+                        val system = try {
+                            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255.0
+                        } catch (e: Exception) {
+                            0.5
+                        }
+                        result.success(system)
+                    }
+                }
+                "setBrightness" -> {
+                    val v = (call.argument<Double>("value") ?: 0.5).toFloat().coerceIn(0.01f, 1f)
+                    runOnUiThread {
+                        val lp = window.attributes
+                        lp.screenBrightness = v
+                        window.attributes = lp
+                    }
+                    result.success(true)
+                }
+                "resetBrightness" -> {
+                    runOnUiThread {
+                        val lp = window.attributes
+                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        window.attributes = lp
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

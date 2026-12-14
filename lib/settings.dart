@@ -17,8 +17,9 @@ class AppSettings {
   /// Switch the screen to the video's frame rate while playing (24 fps film on a 24/48/72 Hz mode).
   bool matchRefresh = true;
 
-  /// Lower the work per frame on weak phones: auto | on | off.
-  String smoothMode = 'auto';
+  /// Android video decoder: auto | direct | copy | software.
+  /// Automatic keeps the player's own choice, except for 10-bit video at 1080p or less.
+  String androidDecoder = 'auto';
 
   /// Which version of a movie to play when the library has several: auto | best.
   String versionPref = 'auto';
@@ -66,7 +67,7 @@ class AppSettings {
     skipButtons = _p.getBool('skipBtn') ?? true;
     showDiagnostics = _p.getBool('diag') ?? false;
     matchRefresh = _p.getBool('matchRefresh') ?? true;
-    smoothMode = _p.getString('smoothMode') ?? 'auto';
+    androidDecoder = _p.getString('androidDecoder') ?? 'auto';
     versionPref = _p.getString('versionPref') ?? 'auto';
     syncTheme = _p.getBool('syncTheme') ?? true;
     textScale = _p.getDouble('textScale') ?? 1.0;
@@ -86,7 +87,7 @@ class AppSettings {
     await _p.setBool('skipBtn', skipButtons);
     await _p.setBool('diag', showDiagnostics);
     await _p.setBool('matchRefresh', matchRefresh);
-    await _p.setString('smoothMode', smoothMode);
+    await _p.setString('androidDecoder', androidDecoder);
     await _p.setString('versionPref', versionPref);
     await _p.setBool('syncTheme', syncTheme);
     await _p.setDouble('textScale', textScale);

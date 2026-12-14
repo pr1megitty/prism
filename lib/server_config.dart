@@ -78,7 +78,7 @@ class HeroConfig {
       );
 }
 
-/// Settings the admin set once on the Jellyfin server, shared by every Prism app.
+/// Settings the admin set once on the Jellyfin server, shared by every PR1ME app.
 class ServerConfig {
   SubStyle? subDefault;
   HeroConfig hero = const HeroConfig();
