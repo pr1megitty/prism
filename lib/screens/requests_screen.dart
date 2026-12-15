@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import 'series_screen.dart';
 import 'list_screen.dart';
 import '../seerr/seerr_client.dart';
 import '../seerr/seerr_widgets.dart';
@@ -525,7 +526,7 @@ class _UpcomingCard extends StatelessWidget {
     try {
       final series = await api.item(id);
       if (context.mounted) {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => ListScreen(parent: series)));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => SeriesScreen(item: series)));
       }
     } catch (_) {}
   }

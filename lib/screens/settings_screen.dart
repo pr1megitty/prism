@@ -149,11 +149,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (Platform.isAndroid)
               ListTile(
                 title: const Text('Video decoder'),
-                subtitle: const Text('If a video shows garbled frames or stutters, try another option'),
+                subtitle: const Text(
+                    'Automatic sends frames straight from the phone\'s decoder to the screen, like YouTube and Netflix. '
+                    'If a video shows garbled frames or stutters, try another option. Applies to the next video you start.'),
                 trailing: _dropdown<String>(
                   settings.androidDecoder,
                   const {
-                    'auto': 'Automatic',
+                    'auto': 'Automatic (direct to screen)',
                     'direct': 'Hardware (direct)',
                     'copy': 'Hardware (compatible)',
                     'software': 'Software',

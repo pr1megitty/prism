@@ -17,6 +17,8 @@ import '../player/labels.dart';
 import '../player/panels.dart';
 import '../player/seek_bar.dart';
 import '../player/track_memory.dart';
+import '../cast/cast_panel.dart';
+import '../cast/cast_service.dart';
 import '../settings.dart';
 import '../widgets/media_widgets.dart';
 
@@ -39,9 +41,30 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       logLevel: MPVLogLevel.warn,
     ),
   );
+  /// Android, automatic mode: the phone's hardware decoder draws straight onto the screen
+  /// surface, with no copy and no OpenGL conversion. This is how ExoPlayer (Swiftly, YouTube,
+  /// Netflix) plays 4K and 10-bit HDR smoothly. Files the hardware can't decode use the
+  /// compatible path instead.
+  late final bool _embed = _android &&
+      settings.hardwareDecoding &&
+      settings.androidDecoder == 'auto' &&
+      _hardwareCanDecode(widget.item);
+
+  static bool _hardwareCanDecode(Item it) {
+    final v = it.streams.where((s) => s.type == 'Video');
+    if (v.isEmpty) return true; // not known yet: assume a normal movie or episode
+    final s = v.first;
+    final c = (s.codec ?? '').toLowerCase();
+    if (c == 'hevc' || c == 'vp9') return true;
+    if (c == 'h264') return (s.bitDepth ?? 8) <= 8; // 10-bit H.264 has no phone decoder
+    return false; // AV1, VC-1, MPEG-4 and others: let the compatible path handle them
+  }
+
   late final VideoController controller = VideoController(
     player,
     configuration: VideoControllerConfiguration(
+      vo: _embed ? 'mediacodec_embed' : null,
+      hwdec: _embed ? 'mediacodec' : null,
       enableHardwareAcceleration: settings.hardwareDecoding,
     ),
   );
@@ -85,6 +108,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   double _tapX = 0;
   bool _fullscreen = false;
   Timer? _hide, _report, _sleep, _toastT, _hudT, _diagT, _freezeT;
+  final CastSession _cast = CastSession();
 
   // Video freeze watchdog (picture stuck while the clock keeps running)
   int _freezeHits = 0, _recoveries = 0;
@@ -194,6 +218,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _hudT?.cancel();
     _diagT?.cancel();
     _freezeT?.cancel();
+    _cast.dispose();
     WidgetsBinding.instance.removeObserver(this);
     deviceControls.resetBrightness();
     for (final s in _subs) {
@@ -402,6 +427,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// Which Android video decoder to ask for, or null to leave the player's own choice alone.
   String? _androidHwdec(Item f) {
     if (!settings.hardwareDecoding) return 'no';
+    if (_embed) return 'mediacodec';
     switch (settings.androidDecoder) {
       case 'direct':
         return 'mediacodec';
@@ -523,6 +549,29 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return TrackPick.fromPlayer(ord, lang, title);
   }
 
+  // ------------------------------------------------------------------ cast
+
+  /// Sends what is playing to [d], then pauses it here so the sound isn't doubled.
+  Future<void> _castTo(CastDevice d) async {
+    final it = _full ?? _item;
+    final start = pos;
+    if (d.kind == CastKind.dlna) {
+      final src = _source;
+      await castService.castDlna(
+        d,
+        url: api.streamUrl(it.id, sourceId: (src != null && src.id != it.id) ? src.id : null),
+        title: it.seriesName != null ? '${it.seriesName} - ${it.name}' : it.name,
+        start: start,
+        mime: mimeFor(src?.container),
+      );
+    } else {
+      await castService.castJellyfin(d, it.id, start);
+    }
+    await player.pause();
+    _cast.begin(d);
+    if (mounted) setState(() {});
+  }
+
   // ------------------------------------------------------------------ freeze watchdog
 
   /// Seeks, opening and similar jumps make the picture pause for a moment on purpose.
@@ -534,7 +583,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// Every 2 seconds while playing: if the video filter chain has stopped producing frames
   /// (a frozen picture while the clock and sound keep going), kick the decoder.
   Future<void> _freezeCheck() async {
-    if (!mounted || !playing || buffering) return;
+    if (!mounted || !playing || buffering || _embed || _cast.active) return;
     if (DateTime.now().isBefore(_quietUntil)) return;
     if (vw == 0 || vh == 0 || _rate != 1.0 || _boost) return;
     try {
@@ -899,8 +948,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 _pillBtn(const Icon(Icons.tune, size: 24), 'Playback', () => _togglePanel('settings'),
                     active: _panel == 'settings'),
                 _pillBtn(const Icon(Icons.desktop_windows_outlined, size: 24),
-                    'Fill or original (Z)', () => _setFill(!_fill),
-                    active: _fill),
+                    'Cast to a TV or device', () => _togglePanel('cast'),
+                    active: _panel == 'cast' || _cast.active),
                 if (_desktop)
                   _pillBtn(Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, size: 24),
                       'Fullscreen (F)', () => _setFullscreen(!_fullscreen)),
@@ -990,6 +1039,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Widget? _panelWidget() {
     switch (_panel) {
+      case 'cast':
+        return CastPanel(
+          key: const ValueKey('cast'),
+          session: _cast,
+          onCast: _castTo,
+          onStopped: (at) {
+            if (at != null && at > Duration.zero) player.seek(at);
+            player.play();
+            setState(() {});
+          },
+        );
       case 'tracks':
         return TracksPanel(
           key: const ValueKey('tracks'),
@@ -1234,24 +1294,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  ValueListenableBuilder<Segment?>(
-                                    valueListenable: _segN,
-                                    builder: (context, seg, _) {
-                                      if (seg == null) return const SizedBox.shrink();
-                                      return Padding(
-                                        padding: const EdgeInsets.only(bottom: 10),
-                                        child: FilledButton.tonal(
-                                          onPressed: () {
-                                            _userSeeked = true;
-                                            _quiet(5);
-                                            player.seek(seg.end);
-                                            _syncNotifiers();
-                                          },
-                                          child: Text(_segLabel(seg.type)),
-                                        ),
-                                      );
-                                    },
-                                  ),
                                   _bottomBar(),
                                 ],
                               ),
@@ -1259,6 +1301,49 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                           ),
                         ),
                       ),
+                    Positioned(
+                      right: 0,
+                      bottom: showControls ? 92 : 28,
+                      child: SafeArea(
+                        child: ValueListenableBuilder<Segment?>(
+                          valueListenable: _segN,
+                          builder: (context, seg, _) {
+                            if (seg == null || _cast.active) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 24),
+                              child: FilledButton.tonal(
+                                onPressed: () {
+                                  _userSeeked = true;
+                                  _quiet(5);
+                                  player.seek(seg.end);
+                                  _syncNotifiers();
+                                },
+                                child: Text(_segLabel(seg.type)),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    ListenableBuilder(
+                      listenable: _cast,
+                      builder: (context, _) {
+                        if (!_cast.active) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.cast_connected, size: 54, color: Colors.white70),
+                                const SizedBox(height: 10),
+                                Text('Casting to ${_cast.device!.name}',
+                                    style: const TextStyle(fontSize: 18, color: Colors.white70)),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     if (panel != null)
                       Align(
                         alignment: Alignment.topRight,

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import 'series_screen.dart';
 import '../player/labels.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
@@ -84,7 +85,7 @@ class _DetailScreenState extends State<DetailScreen> {
     try {
       final s = await api.item(id);
       if (mounted) {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => ListScreen(parent: s)));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => SeriesScreen(item: s)));
       }
     } catch (e) {
       if (mounted) _failed(e);

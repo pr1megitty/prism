@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/jellyfin_api.dart';
 import '../screens/detail_screen.dart';
 import '../screens/list_screen.dart';
+import '../screens/series_screen.dart';
 import '../theme.dart';
 
 /// Bumped when you come back from browsing or playing, so Home refreshes.
@@ -30,7 +31,11 @@ void openItem(BuildContext context, Item item) {
   Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => item.isPlayable ? DetailScreen(item: item) : ListScreen(parent: item),
+      builder: (_) => item.isPlayable
+          ? DetailScreen(item: item)
+          : (item.type == 'Series' || item.type == 'Season')
+              ? SeriesScreen(item: item)
+              : ListScreen(parent: item),
     ),
   ).then((_) => libraryChanged.value++);
 }

@@ -21,6 +21,9 @@ class SeerrItem {
   final int status;
   final List<int> seasons;
 
+  /// Season number -> status (2 pending, 3 processing, 4 partly, 5 available). Missing = not requested.
+  final Map<int, int> seasonStatus;
+
   SeerrItem({
     required this.id,
     required this.mediaType,
@@ -32,6 +35,7 @@ class SeerrItem {
     this.year,
     this.status = 0,
     this.seasons = const [],
+    this.seasonStatus = const {},
   });
 
   factory SeerrItem.fromJson(Map<String, dynamic> j, {String? type}) {
@@ -44,6 +48,12 @@ class SeerrItem {
       final n = (s is Map ? s['seasonNumber'] : null);
       if (n is int && n > 0) seasons.add(n);
     }
+    final seasonStatus = <int, int>{};
+    for (final s in (info?['seasons'] as List?) ?? const []) {
+      if (s is Map && s['seasonNumber'] is int && s['status'] is int) {
+        seasonStatus[s['seasonNumber'] as int] = s['status'] as int;
+      }
+    }
     return SeerrItem(
       id: j['id'] as int,
       mediaType: mt,
@@ -55,6 +65,7 @@ class SeerrItem {
       status: (info?['status'] is int) ? info!['status'] as int : 0,
       jellyfinMediaId: info?['jellyfinMediaId']?.toString(),
       seasons: seasons,
+      seasonStatus: seasonStatus,
     );
   }
 

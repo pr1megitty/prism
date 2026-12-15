@@ -124,6 +124,8 @@ class Item {
   final TrickplayInfo? trickplay;
   final List<MediaSourceInfo> sources;
   final DateTime? premiereDate;
+  final String? tmdbId;
+  final int? childCount;
 
   Item({
     required this.id,
@@ -148,6 +150,8 @@ class Item {
     this.parentBackdropItemId,
     this.communityRating,
     this.isFavorite = false,
+    this.tmdbId,
+    this.childCount,
     this.hasParentBackdrop = false,
     this.lastPlayed,
     this.people = const [],
@@ -259,6 +263,8 @@ class Item {
       trickplay: TrickplayInfo.parse(j['Trickplay']),
       sources: sources,
       premiereDate: DateTime.tryParse('${j['PremiereDate'] ?? ''}'),
+      tmdbId: ((j['ProviderIds'] as Map?)?['Tmdb'])?.toString(),
+      childCount: (j['ChildCount'] as num?)?.toInt(),
     );
   }
 
@@ -432,6 +438,29 @@ class JellyfinApi {
         'Limit': '500',
         'Fields': 'Overview',
       }));
+
+  /// Seasons of a series, in order.
+  Future<List<Item>> seasons(String seriesId) async => _items(await _get(
+      '/Shows/$seriesId/Seasons', {'UserId': '$userId', 'Fields': 'Overview'}));
+
+  /// Episodes of one season (or all of them when [seasonId] is null).
+  Future<List<Item>> episodes(String seriesId, {String? seasonId}) async => _items(await _get(
+      '/Shows/$seriesId/Episodes', {
+        'UserId': '$userId',
+        'Fields': 'Overview,MediaSources',
+        if (seasonId != null) 'SeasonId': seasonId,
+      }));
+
+  /// The episode to watch next in a series (resume or the first unwatched one).
+  Future<Item?> nextUp(String seriesId) async {
+    final l = _items(await _get('/Shows/NextUp', {
+      'UserId': '$userId',
+      'SeriesId': seriesId,
+      'Limit': '1',
+      'Fields': 'Overview',
+    }));
+    return l.isEmpty ? null : l.first;
+  }
 
   Future<Item> item(String id) async =>
       Item.fromJson(await _get('/Users/$userId/Items/$id'));
@@ -730,6 +759,32 @@ class JellyfinApi {
         'IsPaused': paused,
         'PlayMethod': 'DirectPlay',
       };
+
+  // ---- cast to other Jellyfin apps (phones, TVs, browsers) signed in to this server
+
+  /// Other apps that can be remote controlled right now.
+  Future<List<Map<String, dynamic>>> controllableSessions() async {
+    final j = await _get('/Sessions', {'ControllableByUserId': '$userId'});
+    return [
+      for (final s in (j as List))
+        if (s is Map &&
+            s['SupportsRemoteControl'] == true &&
+            s['DeviceId'] != deviceId)
+          Map<String, dynamic>.from(s),
+    ];
+  }
+
+  Future<void> playOnSession(String sessionId, String itemId, Duration start) => _post(
+      '/Sessions/$sessionId/Playing'
+      '?playCommand=PlayNow&itemIds=$itemId&startPositionTicks=${start.inMilliseconds * 10000}',
+      {});
+
+  /// command: Pause, Unpause, Stop, PlayPause
+  Future<void> sessionPlaystate(String sessionId, String command) =>
+      _post('/Sessions/$sessionId/Playing/$command', {});
+
+  Future<void> sessionSeek(String sessionId, Duration to) => _post(
+      '/Sessions/$sessionId/Playing/Seek?seekPositionTicks=${to.inMilliseconds * 10000}', {});
 
   Future<void> reportStart(String id, int ticks) =>
       _post('/Sessions/Playing', _pb(id, ticks));
