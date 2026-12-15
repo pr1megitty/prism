@@ -16,6 +16,7 @@ import '../display/display_matcher.dart';
 import '../player/labels.dart';
 import '../player/panels.dart';
 import '../player/seek_bar.dart';
+import '../player/track_memory.dart';
 import '../settings.dart';
 import '../widgets/media_widgets.dart';
 
@@ -73,7 +74,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Tracks tracks = const Tracks();
 
   // UI state
-  String? _panel; // chapters | tracks | settings | episodes
+  String? _panel; // tracks | settings | episodes
   double _rate = 1.0;
   bool _boost = false;
   bool _fill = false;
@@ -83,7 +84,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   double _pinch = 1.0;
   double _tapX = 0;
   bool _fullscreen = false;
-  Timer? _hide, _report, _sleep, _toastT, _hudT, _diagT;
+  Timer? _hide, _report, _sleep, _toastT, _hudT, _diagT, _freezeT;
+
+  // Video freeze watchdog (picture stuck while the clock keeps running)
+  int _freezeHits = 0, _recoveries = 0;
+  DateTime _lastRecover = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _quietUntil = DateTime.fromMillisecondsSinceEpoch(0);
 
   // volume / brightness swipes
   final ValueNotifier<(String, double)?> _hudN = ValueNotifier<(String, double)?>(null);
@@ -161,6 +167,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _diagT = Timer.periodic(const Duration(seconds: 3), (_) {
       if (showDiag && playing) _probe();
     });
+    _freezeT = Timer.periodic(const Duration(seconds: 2), (_) => _freezeCheck());
     WidgetsBinding.instance.addObserver(this);
     if (_android) {
       deviceControls.volume().then((v) => _vol = v);
@@ -186,6 +193,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _toastT?.cancel();
     _hudT?.cancel();
     _diagT?.cancel();
+    _freezeT?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     deviceControls.resetBrightness();
     for (final s in _subs) {
@@ -292,6 +300,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     // (Doing the jump ourselves works on phones that ignore the player's own "start" option.)
     await _applySettings(f);
     _userSeeked = false;
+    _quiet(8);
     try {
       await player.open(
         Media(
@@ -304,6 +313,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         await _waitForDuration();
         await player.seek(start);
       }
+      _quiet(6);
       await player.play();
     } catch (e) {
       _note('open failed: $e');
@@ -423,11 +433,144 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (hw != null && hw.isNotEmpty) await _prop(p, 'hwdec', hw);
     }
     if (settings.audioLang.isNotEmpty) await _prop(p, 'alang', settings.audioLang);
-    if (settings.subLang == 'off') {
-      await _prop(p, 'sid', 'no');
-    } else if (settings.subLang.isNotEmpty) {
+    if (settings.subLang.isNotEmpty && settings.subLang != 'off') {
       await _prop(p, 'slang', settings.subLang);
     }
+
+    // Audio and subtitle: what this file (or this series) was last set to, otherwise automatic.
+    // Chosen before the file opens, so the right tracks play from the very first second.
+    // mpv numbers tracks of each kind from 1, in the same order the server lists them.
+    await trackMemory.load();
+    final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
+    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final sameFile = f.type != 'Episode';
+
+    var aid = 'auto';
+    final wantA = trackMemory.audioFor(f);
+    if (wantA != null && audioStreams.length > 1) {
+      final i = TrackMemory.match(
+        wantA,
+        [for (var k = 0; k < audioStreams.length; k++) TrackPick.fromStream(audioStreams[k], k)],
+        sameFile: sameFile,
+      );
+      if (i != null) aid = '${i + 1}';
+    }
+    await _prop(p, 'aid', aid);
+
+    var sid = settings.subLang == 'off' ? 'no' : 'auto';
+    final wantS = trackMemory.subtitleFor(f);
+    if (wantS != null) {
+      if (wantS.off) {
+        sid = 'no';
+      } else if (subStreams.isNotEmpty) {
+        final i = TrackMemory.match(
+          wantS,
+          [for (var k = 0; k < subStreams.length; k++) TrackPick.fromStream(subStreams[k], k)],
+          sameFile: sameFile,
+        );
+        // picture subtitles can't be drawn on phones, so those are never switched on for you
+        if (i != null && !_imageSub(subStreams[i].codec)) sid = '${i + 1}';
+      }
+    }
+    await _prop(p, 'sid', sid);
+    _note('tracks: audio=$aid subtitle=$sid');
+  }
+
+  bool _imageSub(String? c) =>
+      _android &&
+      const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}
+          .contains((c ?? '').toLowerCase());
+
+  /// The person picked an audio track in the menu: remember it for this file and series.
+  void _onAudioPicked(int ord) {
+    final it = _full ?? _item;
+    final streams = it.streams.where((x) => x.type == 'Audio').toList();
+    final pick = ord < streams.length
+        ? TrackPick.fromStream(streams[ord], ord)
+        : _pickFromPlayer(ord, true);
+    trackMemory.rememberAudio(it, pick);
+  }
+
+  /// Same for subtitles; null means "Off".
+  void _onSubtitlePicked(int? ord) {
+    final it = _full ?? _item;
+    if (ord == null) {
+      trackMemory.rememberSubtitle(it, TrackPick.subtitlesOff);
+      return;
+    }
+    final streams = it.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final pick = ord < streams.length
+        ? TrackPick.fromStream(streams[ord], ord)
+        : _pickFromPlayer(ord, false);
+    trackMemory.rememberSubtitle(it, pick);
+  }
+
+  TrackPick _pickFromPlayer(int ord, bool audio) {
+    String? lang, title;
+    if (audio) {
+      final list = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+      if (ord < list.length) {
+        lang = list[ord].language;
+        title = list[ord].title;
+      }
+    } else {
+      final list = tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
+      if (ord < list.length) {
+        lang = list[ord].language;
+        title = list[ord].title;
+      }
+    }
+    return TrackPick.fromPlayer(ord, lang, title);
+  }
+
+  // ------------------------------------------------------------------ freeze watchdog
+
+  /// Seeks, opening and similar jumps make the picture pause for a moment on purpose.
+  void _quiet(int seconds) {
+    _quietUntil = DateTime.now().add(Duration(seconds: seconds));
+    _freezeHits = 0;
+  }
+
+  /// Every 2 seconds while playing: if the video filter chain has stopped producing frames
+  /// (a frozen picture while the clock and sound keep going), kick the decoder.
+  Future<void> _freezeCheck() async {
+    if (!mounted || !playing || buffering) return;
+    if (DateTime.now().isBefore(_quietUntil)) return;
+    if (vw == 0 || vh == 0 || _rate != 1.0 || _boost) return;
+    try {
+      final p = player.platform as dynamic;
+      final raw = await p.getProperty('estimated-vf-fps');
+      final fps = double.tryParse('$raw');
+      if (fps == null) return;
+      if (fps < 0.5) {
+        _freezeHits++;
+        if (_freezeHits >= 3) {
+          _freezeHits = 0;
+          await _recoverVideo();
+        }
+      } else {
+        _freezeHits = 0;
+      }
+    } catch (_) {}
+  }
+
+  /// Step 1: flush the decoder by seeking to where we are. If it freezes again soon after,
+  /// move to a more compatible decoder.
+  Future<void> _recoverVideo() async {
+    final now = DateTime.now();
+    _recoveries = now.difference(_lastRecover) < const Duration(seconds: 90) ? _recoveries + 1 : 1;
+    _lastRecover = now;
+    final p = player.platform as dynamic;
+    _note('video froze, recovery step $_recoveries');
+    if (_recoveries >= 2) {
+      final next = _recoveries == 2 ? (_android ? 'mediacodec-copy' : 'auto-copy') : 'no';
+      await _prop(p, 'hwdec', next);
+      _note('decoder changed to $next');
+    }
+    _quiet(5);
+    final at = pos;
+    await player.seek(at > const Duration(seconds: 1) ? at - const Duration(seconds: 1) : at);
+    if (mounted) _showToast('Video recovered');
   }
 
   Future<void> _setDelay(String prop, double v) => _prop(player.platform as dynamic, prop, v.toStringAsFixed(2));
@@ -511,6 +654,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     var t = pos + Duration(seconds: seconds);
     if (t < Duration.zero) t = Duration.zero;
     if (dur > Duration.zero && t > dur) t = dur;
+    _quiet(5);
     player.seek(t);
     _syncNotifiers();
     setState(() => showControls = true);
@@ -697,11 +841,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     ].where((e) => e.isNotEmpty).join(' · ');
   }
 
-  Widget _pillBtn(IconData icon, String tip, VoidCallback onTap, {bool active = false}) {
+  Widget _pillBtn(Widget icon, String tip, VoidCallback onTap, {bool active = false}) {
     return IconButton(
       tooltip: tip,
       onPressed: onTap,
-      icon: Icon(icon, size: 22),
+      icon: icon,
       style: IconButton.styleFrom(
         backgroundColor: active ? Colors.white24 : Colors.transparent,
         foregroundColor: Colors.white,
@@ -746,20 +890,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _pillBtn(Icons.video_library_outlined, 'Chapters', () => _togglePanel('chapters'),
-                    active: _panel == 'chapters'),
-                _pillBtn(Icons.closed_caption_outlined, 'Subtitles and audio',
+                if (_episodes.length > 1)
+                  _pillBtn(const _StackIcon(), 'Episodes', () => _togglePanel('episodes'),
+                      active: _panel == 'episodes'),
+                _pillBtn(const Icon(Icons.subtitles_outlined, size: 24), 'Subtitles and audio',
                     () => _togglePanel('tracks'),
                     active: _panel == 'tracks'),
-                _pillBtn(Icons.tune, 'Playback', () => _togglePanel('settings'),
+                _pillBtn(const Icon(Icons.tune, size: 24), 'Playback', () => _togglePanel('settings'),
                     active: _panel == 'settings'),
-                if (_episodes.length > 1)
-                  _pillBtn(Icons.playlist_play, 'Episodes', () => _togglePanel('episodes'),
-                      active: _panel == 'episodes'),
-                _pillBtn(Icons.aspect_ratio, 'Fill or original (Z)', () => _setFill(!_fill),
+                _pillBtn(const Icon(Icons.desktop_windows_outlined, size: 24),
+                    'Fill or original (Z)', () => _setFill(!_fill),
                     active: _fill),
                 if (_desktop)
-                  _pillBtn(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                  _pillBtn(Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, size: 24),
                       'Fullscreen (F)', () => _setFullscreen(!_fullscreen)),
               ],
             ),
@@ -826,6 +969,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
                   onSeek: (t) {
                     _userSeeked = true;
+                    _quiet(5);
                     player.seek(t);
                     _posN.value = t;
                     _scheduleHide();
@@ -846,21 +990,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Widget? _panelWidget() {
     switch (_panel) {
-      case 'chapters':
-        return ChaptersPanel(
-          key: const ValueKey('chapters'),
-          chapters: _full?.chapters ?? const [],
-          position: pos,
-          trick: _full?.trickplay,
-          itemId: _item.id,
-          onSeek: (d) {
-            _userSeeked = true;
-            player.seek(d);
-            _syncNotifiers();
-            setState(() => _panel = null);
-            _scheduleHide();
-          },
-        );
       case 'tracks':
         return TracksPanel(
           key: const ValueKey('tracks'),
@@ -882,6 +1011,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _audioDelay = v;
             _setDelay('audio-delay', v);
           },
+          onAudioPicked: _onAudioPicked,
+          onSubtitlePicked: _onSubtitlePicked,
         );
       case 'settings':
         return SettingsPanel(
@@ -1026,6 +1157,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     _setFullscreen(!_fullscreen);
                   }
                 },
+                onLongPressStart: (_) => _setBoost(true),
+                onLongPressEnd: (_) => _setBoost(false),
+                onLongPressCancel: () => _setBoost(false),
                 onScaleStart: (d) {
                   _pinch = 1.0;
                   if (d.pointerCount == 1) {
@@ -1061,6 +1195,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     Center(
                       child: Video(
                         controller: controller,
+                        // our own controls only: without this media_kit draws a second
+                        // player interface (red progress bar) underneath ours
+                        controls: NoVideoControls,
                         fit: _fill ? BoxFit.cover : BoxFit.contain,
                         subtitleViewConfiguration: SubtitleViewConfiguration(
                           visible: true,
@@ -1106,6 +1243,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                         child: FilledButton.tonal(
                                           onPressed: () {
                                             _userSeeked = true;
+                                            _quiet(5);
                                             player.seek(seg.end);
                                             _syncNotifiers();
                                           },
@@ -1123,8 +1261,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       ),
                     if (panel != null)
                       Align(
-                        alignment: Alignment.centerRight,
-                        child: SafeArea(child: panel),
+                        alignment: Alignment.topRight,
+                        child: SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 84, 20, 16),
+                            // swallow taps so touching the panel doesn't hide the controls
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {},
+                              child: panel,
+                            ),
+                          ),
+                        ),
                       ),
                     if (showDiag)
                       Positioned(
@@ -1141,4 +1289,44 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       ),
     );
   }
+}
+
+/// "Episodes" icon: a stack of cards, drawn to match the phone app's look.
+class _StackIcon extends StatelessWidget {
+  const _StackIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(24, 24),
+      painter: _StackPainter(IconTheme.of(context).color ?? Colors.white),
+    );
+  }
+}
+
+class _StackPainter extends CustomPainter {
+  final Color color;
+  const _StackPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(w * 0.34, h * 0.10), Offset(w * 0.66, h * 0.10), paint);
+    canvas.drawLine(Offset(w * 0.20, h * 0.26), Offset(w * 0.80, h * 0.26), paint);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(w * 0.08, h * 0.40, w * 0.92, h * 0.92),
+        Radius.circular(w * 0.16),
+      ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_StackPainter old) => old.color != color;
 }

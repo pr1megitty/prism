@@ -10,7 +10,6 @@ import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/seg.dart';
 import 'labels.dart';
-import 'trickplay.dart';
 
 /// Rounded dark card that pops out under the player's top buttons.
 class PanelShell extends StatelessWidget {
@@ -44,135 +43,66 @@ Widget _panelTitle(String t) => Padding(
       child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
     );
 
-// ------------------------------------------------------------------ chapters
+// ------------------------------------------------------------------ shared list pieces
 
-class ChaptersPanel extends StatefulWidget {
-  final List<Chapter> chapters;
-  final Duration position;
-  final TrickplayInfo? trick;
-  final String itemId;
-  final ValueChanged<Duration> onSeek;
-  const ChaptersPanel({
-    super.key,
-    required this.chapters,
-    required this.position,
-    required this.trick,
-    required this.itemId,
-    required this.onSeek,
-  });
-
-  @override
-  State<ChaptersPanel> createState() => _ChaptersPanelState();
-}
-
-class _ChaptersPanelState extends State<ChaptersPanel> {
-  static const double _extent = 92;
-  late final ScrollController _sc;
-
-  int get _current {
-    var idx = 0;
-    for (var i = 0; i < widget.chapters.length; i++) {
-      if (widget.chapters[i].start <= widget.position) idx = i;
-    }
-    return idx;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _sc = ScrollController(initialScrollOffset: math.max(0, (_current - 1) * _extent));
-  }
-
-  @override
-  void dispose() {
-    _sc.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cur = _current;
-    return PanelShell(
-      width: 440,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _panelTitle('Chapters'),
-          if (widget.chapters.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: Text('This video has no chapters', style: TextStyle(color: Colors.white54)),
-            )
-          else
-            Flexible(
-              child: ListView.builder(
-                controller: _sc,
-                itemExtent: _extent,
-                padding: const EdgeInsets.only(bottom: 10),
-                itemCount: widget.chapters.length,
-                itemBuilder: (_, i) {
-                  final c = widget.chapters[i];
-                  final isCur = i == cur;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    child: Material(
-                      color: isCur ? Colors.white12 : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => widget.onSeek(c.start),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 118,
-                                height: 66,
-                                child: widget.trick != null
-                                    ? TrickThumb(
-                                        itemId: widget.itemId,
-                                        trick: widget.trick!,
-                                        at: c.start,
-                                        width: 118)
-                                    : Container(
-                                        decoration: BoxDecoration(
-                                            color: Colors.white10,
-                                            borderRadius: BorderRadius.circular(8))),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(c.name.isEmpty ? 'Chapter ${i + 1}' : c.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 15, fontWeight: FontWeight.w700)),
-                                    const SizedBox(height: 3),
-                                    Text(isCur ? 'Playing · ${fmt(c.start)}' : fmt(c.start),
-                                        style: TextStyle(
-                                            fontSize: 13,
-                                            color: isCur ? const Color(0xFF5EE6D8) : Colors.white54)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+/// One row of a list: label on the left, optional value and arrow on the right.
+Widget _navRow(String label, String value, VoidCallback onTap) => InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
+            if (value.isNotEmpty)
+              Flexible(
+                child: Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, color: Colors.white54)),
+              ),
+            const SizedBox(width: 6),
+            const Icon(Icons.chevron_right, size: 20, color: Colors.white54),
+          ],
+        ),
+      ),
+    );
+
+/// A choice in a list, with a check mark on the left when it is the current one.
+Widget _checkRow(String label, bool selected, VoidCallback? onTap) => InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Row(
+          children: [
+            SizedBox(width: 28, child: selected ? const Icon(Icons.check, size: 20) : null),
+            Expanded(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 15,
+                      color: onTap == null ? Colors.white38 : null,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+Widget _divider() => const Divider(height: 14, indent: 20, endIndent: 20, color: Colors.white12);
+
+/// Title bar of a page inside a panel, with a back arrow.
+Widget _pageHeader(String title, VoidCallback onBack) => Padding(
+      padding: const EdgeInsets.fromLTRB(8, 10, 20, 4),
+      child: Row(
+        children: [
+          IconButton(onPressed: onBack, icon: const Icon(Icons.arrow_back_ios_new, size: 18)),
+          Expanded(
+            child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );
-  }
-}
 
 // ------------------------------------------------------------------ subtitles + audio
 
@@ -184,6 +114,11 @@ class TracksPanel extends StatefulWidget {
   final ValueChanged<SubStyle> onStyle;
   final double subDelay, audioDelay;
   final ValueChanged<double> onSubDelay, onAudioDelay;
+
+  /// Told when the person picks an audio track (its position among the file's audio tracks)
+  /// or a subtitle track (null = Off), so the choice can be remembered.
+  final ValueChanged<int> onAudioPicked;
+  final ValueChanged<int?> onSubtitlePicked;
   final bool startOnAudio;
   const TracksPanel({
     super.key,
@@ -196,6 +131,8 @@ class TracksPanel extends StatefulWidget {
     required this.audioDelay,
     required this.onSubDelay,
     required this.onAudioDelay,
+    required this.onAudioPicked,
+    required this.onSubtitlePicked,
     this.startOnAudio = false,
   });
 
@@ -215,6 +152,7 @@ class _TracksPanelState extends State<TracksPanel> {
           .contains((c ?? '').toLowerCase());
 
   late bool _audio = widget.startOnAudio;
+  String _page = 'main'; // main | timing | appearance
   String? _selA, _selS;
   late SubStyle _style = widget.style;
   late double _sd = widget.subDelay, _ad = widget.audioDelay;
@@ -234,7 +172,8 @@ class _TracksPanelState extends State<TracksPanel> {
       var i = 0;
       for (final t in widget.tracks.audio) {
         if (t.id == 'auto' || t.id == 'no') continue;
-        final s = i < streams.length ? streams[i] : null;
+        final ord = i;
+        final s = ord < streams.length ? streams[ord] : null;
         i++;
         out.add((
           id: t.id,
@@ -242,6 +181,7 @@ class _TracksPanelState extends State<TracksPanel> {
           pick: () {
             widget.player.setAudioTrack(t);
             setState(() => _selA = t.id);
+            widget.onAudioPicked(ord);
           },
         ));
       }
@@ -259,11 +199,13 @@ class _TracksPanelState extends State<TracksPanel> {
             pick: () {
               widget.player.setSubtitleTrack(t);
               setState(() => _selS = t.id);
+              widget.onSubtitlePicked(null);
             },
           ));
           continue;
         }
-        final s = i < streams.length ? streams[i] : null;
+        final ord = i;
+        final s = ord < streams.length ? streams[ord] : null;
         i++;
         out.add((
           id: t.id,
@@ -273,6 +215,7 @@ class _TracksPanelState extends State<TracksPanel> {
           pick: () {
             widget.player.setSubtitleTrack(t);
             setState(() => _selS = t.id);
+            widget.onSubtitlePicked(ord);
           },
         ));
       }
@@ -280,28 +223,13 @@ class _TracksPanelState extends State<TracksPanel> {
     return out;
   }
 
-  Widget _row(String label, bool selected, VoidCallback? onTap) => InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          child: Row(
-            children: [
-              SizedBox(width: 28, child: selected ? const Icon(Icons.check, size: 18) : null),
-              Expanded(
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 15,
-                        color: onTap == null ? Colors.white38 : null,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-              ),
-            ],
-          ),
-        ),
-      );
-
   void _bump(double d) {
     final cur = _audio ? _ad : _sd;
     final v = double.parse((cur + d).toStringAsFixed(1)).clamp(-30.0, 30.0).toDouble();
+    _setDelay(v);
+  }
+
+  void _setDelay(double v) {
     setState(() {
       if (_audio) {
         _ad = v;
@@ -318,7 +246,7 @@ class _TracksPanelState extends State<TracksPanel> {
   }
 
   Widget _labeled(String label, Widget control) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.only(bottom: 12),
         child: Row(
           children: [
             Expanded(child: Text(label, style: const TextStyle(color: Colors.white70))),
@@ -327,117 +255,165 @@ class _TracksPanelState extends State<TracksPanel> {
         ),
       );
 
-  @override
-  Widget build(BuildContext context) {
+  String get _sizeName {
+    final s = _style.scale;
+    if (s < 0.9) return 'Small';
+    if (s < 1.15) return 'Normal';
+    if (s < 1.5) return 'Large';
+    return 'Extra large';
+  }
+
+  String get _delayText {
+    final d = _audio ? _ad : _sd;
+    return '${d == 0 ? '0' : d.toStringAsFixed(1)} s';
+  }
+
+  Widget _timingPage() {
+    final d = _audio ? _ad : _sd;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _pageHeader(_audio ? 'Audio timing' : 'Subtitle timing', () => setState(() => _page = 'main')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                  iconSize: 30,
+                  onPressed: () => _bump(-0.1),
+                  icon: const Icon(Icons.remove_circle_outline)),
+              SizedBox(
+                width: 110,
+                child: Text('${d.toStringAsFixed(1)} s',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              ),
+              IconButton(
+                  iconSize: 30,
+                  onPressed: () => _bump(0.1),
+                  icon: const Icon(Icons.add_circle_outline)),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          child: Text(
+            _audio
+                ? 'Positive plays the sound later, negative earlier.'
+                : 'Positive shows the subtitles later, negative earlier.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white38, fontSize: 12),
+          ),
+        ),
+        TextButton(onPressed: d == 0 ? null : () => _setDelay(0), child: const Text('Reset')),
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
+  Widget _appearancePage() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _pageHeader('Appearance', () => setState(() => _page = 'main')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _labeled(
+                'Size',
+                Seg<double>(
+                  value: _style.scale,
+                  options: [
+                    for (final s in SubStyle.sizes)
+                      (s, Text('A', style: TextStyle(fontSize: 10 + s * 7))),
+                  ],
+                  onChanged: (v) => _setStyle(_style.copyWith(scale: v)),
+                ),
+              ),
+              _labeled(
+                'Position',
+                Seg<String>(
+                  value: _style.position,
+                  options: const [('bottom', Text('Bottom')), ('higher', Text('Higher'))],
+                  onChanged: (v) => _setStyle(_style.copyWith(position: v)),
+                ),
+              ),
+              _labeled(
+                'Dark background',
+                Switch(
+                  value: _style.background,
+                  onChanged: (v) => _setStyle(_style.copyWith(background: v)),
+                ),
+              ),
+              const Text('More options in Settings > Subtitle appearance',
+                  style: TextStyle(color: Colors.white38, fontSize: 12)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mainPage() {
     final entries = _entries();
     final curId = _audio
         ? (_selA ?? widget.player.state.track.audio.id)
         : (_selS ?? widget.player.state.track.subtitle.id);
-    final delay = _audio ? _ad : _sd;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+          child: Seg<bool>(
+            value: _audio,
+            options: const [(false, Text('Subtitles')), (true, Text('Audio'))],
+            onChanged: (v) => setState(() => _audio = v),
+          ),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              if (entries.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
+                ),
+              for (final e in entries)
+                _checkRow(e.label, e.id == curId, e.label.endsWith(_imgNote) ? null : e.pick),
+              _divider(),
+              _navRow('Adjust timing', _delayText, () => setState(() => _page = 'timing')),
+              if (!_audio)
+                _navRow('Appearance', '$_sizeName · ${_style.position == 'higher' ? 'Higher' : 'Bottom'}',
+                    () => setState(() => _page = 'appearance')),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return PanelShell(
       width: 410,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-            child: Seg<bool>(
-              value: _audio,
-              options: const [(false, Text('Subtitles')), (true, Text('Audio'))],
-              onChanged: (v) => setState(() => _audio = v),
-            ),
-          ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              children: [
-                if (entries.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
-                  ),
-                for (final e in entries)
-                  _row(e.label, e.id == curId, e.label.endsWith(_imgNote) ? null : e.pick),
-                const Divider(height: 22, indent: 20, endIndent: 20, color: Colors.white12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text('Adjust timing',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                      ),
-                      IconButton(
-                          onPressed: () => _bump(-0.1),
-                          icon: const Icon(Icons.remove_circle_outline)),
-                      SizedBox(
-                        width: 54,
-                        child: Text('${delay.toStringAsFixed(1)} s',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70)),
-                      ),
-                      IconButton(
-                          onPressed: () => _bump(0.1),
-                          icon: const Icon(Icons.add_circle_outline)),
-                    ],
-                  ),
-                ),
-                if (!_audio) ...[
-                  const Divider(height: 22, indent: 20, endIndent: 20, color: Colors.white12),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Appearance',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 12),
-                        _labeled(
-                          'Size',
-                          Seg<double>(
-                            value: _style.scale,
-                            options: [
-                              for (final s in SubStyle.sizes)
-                                (s, Text('A', style: TextStyle(fontSize: 10 + s * 7))),
-                            ],
-                            onChanged: (v) => _setStyle(_style.copyWith(scale: v)),
-                          ),
-                        ),
-                        _labeled(
-                          'Position',
-                          Seg<String>(
-                            value: _style.position,
-                            options: const [('bottom', Text('Bottom')), ('higher', Text('Higher'))],
-                            onChanged: (v) => _setStyle(_style.copyWith(position: v)),
-                          ),
-                        ),
-                        _labeled(
-                          'Dark background',
-                          Switch(
-                            value: _style.background,
-                            onChanged: (v) => _setStyle(_style.copyWith(background: v)),
-                          ),
-                        ),
-                        const Text('More options in Settings > Subtitle appearance',
-                            style: TextStyle(color: Colors.white38, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+      child: _page == 'timing'
+          ? _timingPage()
+          : _page == 'appearance' && !_audio
+              ? _appearancePage()
+              : _mainPage(),
     );
   }
 }
 
 // ------------------------------------------------------------------ playback settings
 
-class SettingsPanel extends StatelessWidget {
+class SettingsPanel extends StatefulWidget {
   final double rate;
   final ValueChanged<double> onRate;
   final bool fill;
@@ -469,111 +445,147 @@ class SettingsPanel extends StatelessWidget {
     required this.onDiag,
   });
 
-  Widget _block(String label, Widget child) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-            const SizedBox(height: 6),
-            child,
-          ],
+  @override
+  State<SettingsPanel> createState() => _SettingsPanelState();
+}
+
+class _SettingsPanelState extends State<SettingsPanel> {
+  String _page = 'main'; // main | speed | sleep | video | quality | version
+
+  static const _rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  String _rateLabel(double r) => r == 1.0 ? 'Normal' : '${r.toString().replaceAll(RegExp(r'\.0$'), '')}×';
+
+  String _sleepLabel(int m) => m == 0 ? 'Off' : '$m min';
+
+  String _versionLabel(MediaSourceInfo s) =>
+      [resolutionLabel(s.width, s.height), codecName(s.videoCodec)].where((e) => e.isNotEmpty).join(' ');
+
+  void _back() => setState(() => _page = 'main');
+
+  Widget _optionsPage<T>(String title, T current, List<(T, String)> options, ValueChanged<T> pick) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _pageHeader(title, _back),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 10),
+            children: [
+              for (final (v, label) in options)
+                _checkRow(label, v == current, () {
+                  pick(v);
+                  _back();
+                }),
+            ],
+          ),
         ),
-      );
+      ],
+    );
+  }
+
+  Widget _qualityPage() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _pageHeader('Quality', _back),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Direct Play · original file',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('No transcoding. The server sends the file as it is.',
+                  style: TextStyle(color: Colors.white54, fontSize: 13)),
+              if (widget.videoInfo.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(widget.videoInfo, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ],
+              if (widget.decodeInfo.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(widget.decodeInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+              ],
+              if (widget.displayInfo.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(widget.displayInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mainPage() {
+    final multi = widget.sources.length > 1;
+    MediaSourceInfo? cur;
+    if (multi) {
+      for (final s in widget.sources) {
+        if (s.id == widget.sourceId) cur = s;
+      }
+      cur ??= widget.sources.first;
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 6),
+          _navRow('Speed', _rateLabel(widget.rate), () => setState(() => _page = 'speed')),
+          _navRow('Sleep timer', _sleepLabel(widget.sleepMin), () => setState(() => _page = 'sleep')),
+          _divider(),
+          _navRow('Video', widget.fill ? 'Fill screen' : 'Original', () => setState(() => _page = 'video')),
+          if (multi && cur != null)
+            _navRow('Version', _versionLabel(cur), () => setState(() => _page = 'version')),
+          _navRow('Quality', 'Direct Play', () => setState(() => _page = 'quality')),
+          _divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 12, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                    child: Text('Diagnostics', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                Switch(value: widget.diag, onChanged: widget.onDiag),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return PanelShell(
-      width: 380,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _panelTitle('Playback'),
-            _block(
-              'SPEED',
-              Seg<double>(
-                value: rate,
-                options: const [
-                  (0.5, Text('0.5×')),
-                  (0.75, Text('0.75×')),
-                  (1.0, Text('1×')),
-                  (1.25, Text('1.25×')),
-                  (1.5, Text('1.5×')),
-                  (2.0, Text('2×')),
-                ],
-                onChanged: onRate,
-              ),
-            ),
-            _block(
-              'VIDEO',
-              Seg<bool>(
-                value: fill,
-                options: const [(false, Text('Original')), (true, Text('Fill screen'))],
-                onChanged: onFill,
-              ),
-            ),
-            _block(
-              'SLEEP TIMER',
-              Seg<int>(
-                value: sleepMin,
-                options: const [
-                  (0, Text('Off')),
-                  (15, Text('15 min')),
-                  (30, Text('30 min')),
-                  (60, Text('60 min')),
-                ],
-                onChanged: onSleep,
-              ),
-            ),
-            if (sources.length > 1)
-              _block(
-                'VERSION',
-                Seg<String>(
-                  value: sourceId ?? sources.first.id,
-                  options: [
-                    for (final s in sources)
-                      (
-                        s.id,
-                        Text([
-                          resolutionLabel(s.width, s.height),
-                          codecName(s.videoCodec),
-                        ].where((e) => e.isNotEmpty).join(' ')),
-                      ),
-                  ],
-                  onChanged: onSource,
-                ),
-              ),
-            _block(
-              'QUALITY',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Direct play · original file',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  if (videoInfo.isNotEmpty)
-                    Text(videoInfo, style: const TextStyle(color: Colors.white60, fontSize: 13)),
-                  if (decodeInfo.isNotEmpty)
-                    Text(decodeInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                  if (displayInfo.isNotEmpty)
-                    Text(displayInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 12, 14),
-              child: Row(
-                children: [
-                  const Expanded(
-                      child: Text('Diagnostics', style: TextStyle(color: Colors.white70))),
-                  Switch(value: diag, onChanged: onDiag),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    final Widget body;
+    switch (_page) {
+      case 'speed':
+        body = _optionsPage<double>(
+            'Speed', widget.rate, [for (final r in _rates) (r, _rateLabel(r))], widget.onRate);
+        break;
+      case 'sleep':
+        body = _optionsPage<int>('Sleep timer', widget.sleepMin,
+            [for (final m in const [0, 15, 30, 60]) (m, _sleepLabel(m))], widget.onSleep);
+        break;
+      case 'video':
+        body = _optionsPage<bool>('Video', widget.fill,
+            const [(false, 'Original'), (true, 'Fill screen')], widget.onFill);
+        break;
+      case 'version':
+        body = _optionsPage<String>(
+            'Version',
+            widget.sourceId ?? (widget.sources.isEmpty ? '' : widget.sources.first.id),
+            [for (final s in widget.sources) (s.id, _versionLabel(s))],
+            widget.onSource);
+        break;
+      case 'quality':
+        body = _qualityPage();
+        break;
+      default:
+        body = _mainPage();
+    }
+    return PanelShell(width: 380, child: body);
   }
 }
 
