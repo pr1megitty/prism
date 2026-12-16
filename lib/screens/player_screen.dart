@@ -7,12 +7,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../api/jellyfin_api.dart';
 import '../display/device_controls.dart';
 import '../display/display_matcher.dart';
+import '../player/engine.dart';
 import '../player/labels.dart';
 import '../player/panels.dart';
 import '../player/seek_bar.dart';
@@ -21,6 +21,13 @@ import '../cast/cast_panel.dart';
 import '../cast/cast_service.dart';
 import '../settings.dart';
 import '../widgets/media_widgets.dart';
+
+class _TrackPlan {
+  final int? audio; // position among the file's audio tracks, or null for automatic
+  final int? sub; // position among its embedded text subtitles, or null
+  final bool subOff;
+  const _TrackPlan(this.audio, this.sub, this.subOff);
+}
 
 class PlayerScreen extends StatefulWidget {
   final Item item;
@@ -34,40 +41,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   bool get _android => Platform.isAndroid;
   bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  late final Player player = Player(
-    configuration: PlayerConfiguration(
-      // phones have little memory to spare
-      bufferSize: (_android ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
-      logLevel: MPVLogLevel.warn,
-    ),
-  );
-  /// Android, automatic mode: the phone's hardware decoder draws straight onto the screen
-  /// surface, with no copy and no OpenGL conversion. This is how ExoPlayer (Swiftly, YouTube,
-  /// Netflix) plays 4K and 10-bit HDR smoothly. Files the hardware can't decode use the
-  /// compatible path instead.
-  late final bool _embed = _android &&
-      settings.hardwareDecoding &&
-      settings.androidDecoder == 'auto' &&
-      _hardwareCanDecode(widget.item);
-
-  static bool _hardwareCanDecode(Item it) {
-    final v = it.streams.where((s) => s.type == 'Video');
-    if (v.isEmpty) return true; // not known yet: assume a normal movie or episode
-    final s = v.first;
-    final c = (s.codec ?? '').toLowerCase();
-    if (c == 'hevc' || c == 'vp9') return true;
-    if (c == 'h264') return (s.bitDepth ?? 8) <= 8; // 10-bit H.264 has no phone decoder
-    return false; // AV1, VC-1, MPEG-4 and others: let the compatible path handle them
-  }
-
-  late final VideoController controller = VideoController(
-    player,
-    configuration: VideoControllerConfiguration(
-      vo: _embed ? 'mediacodec_embed' : null,
-      hwdec: _embed ? 'mediacodec' : null,
-      enableHardwareAcceleration: settings.hardwareDecoding,
-    ),
-  );
+  /// The video engine in use: ExoPlayer on Android when the phone can play the file,
+  /// otherwise mpv. Created when the file's details are known.
+  PlayEngine? _eng;
+  String? _forceMpvFor; // an item that ExoPlayer could not play: use mpv for it
   final List<StreamSubscription> _subs = [];
 
   // What is playing
@@ -151,41 +128,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       SystemChrome.setPreferredOrientations(
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
-    _subs.addAll([
-      player.stream.position.listen(_onPos),
-      player.stream.duration.listen((v) {
-        dur = v;
-        _durN.value = v;
-      }),
-      player.stream.buffer.listen((v) {
-        buffered = v;
-        final now = DateTime.now();
-        if ((showControls || showDiag) && now.difference(_lastBufPush) > const Duration(seconds: 1)) {
-          _lastBufPush = now;
-          _bufN.value = v;
-        }
-      }),
-      player.stream.playing.listen((v) {
-        setState(() => playing = v);
-        api.reportProgress(_item.id, _ticks, !v);
-        _scheduleHide();
-      }),
-      player.stream.buffering.listen((v) => setState(() => buffering = v)),
-      player.stream.tracks.listen((v) => setState(() => tracks = v)),
-      player.stream.width.listen((v) {
-        vw = v ?? 0;
-        if (showDiag && mounted) setState(() {});
-      }),
-      player.stream.height.listen((v) {
-        vh = v ?? 0;
-        if (showDiag && mounted) setState(() {});
-      }),
-      player.stream.completed.listen((c) {
-        if (c) _onCompleted();
-      }),
-      player.stream.error.listen((e) => _note('ERROR: $e')),
-      player.stream.log.listen((l) => _note('${l.level} ${l.prefix}: ${l.text.trim()}')),
-    ]);
     _report = Timer.periodic(const Duration(seconds: 10),
         (_) => api.reportProgress(_item.id, _ticks, !playing));
     _diagT = Timer.periodic(const Duration(seconds: 3), (_) {
@@ -200,12 +142,125 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _open(widget.start);
   }
 
+  /// Listens to everything the engine reports.
+  void _attach(PlayEngine e) {
+    _subs.addAll([
+      e.position.listen(_onPos),
+      e.duration.listen((v) {
+        dur = v;
+        _durN.value = v;
+      }),
+      e.buffer.listen((v) {
+        buffered = v;
+        final now = DateTime.now();
+        if ((showControls || showDiag) && now.difference(_lastBufPush) > const Duration(seconds: 1)) {
+          _lastBufPush = now;
+          _bufN.value = v;
+        }
+      }),
+      e.playing.listen((v) {
+        setState(() => playing = v);
+        api.reportProgress(_item.id, _ticks, !v);
+        _scheduleHide();
+      }),
+      e.buffering.listen((v) => setState(() => buffering = v)),
+      e.tracks.listen((v) => setState(() => tracks = v)),
+      e.width.listen((v) {
+        vw = v ?? 0;
+        if (showDiag && mounted) setState(() {});
+      }),
+      e.height.listen((v) {
+        vh = v ?? 0;
+        if (showDiag && mounted) setState(() {});
+      }),
+      e.completed.listen((c) {
+        if (c) _onCompleted();
+      }),
+      e.error.listen(_onEngineError),
+      e.log.listen(_note),
+    ]);
+  }
+
+  /// ExoPlayer hit a problem it can't fix: continue the same file in mpv, at the same place.
+  void _onEngineError(String err) {
+    _note('ERROR: $err');
+    final e = _eng;
+    if (e != null && e.kind == 'exo' && settings.androidEngine == 'auto' && _forceMpvFor != _item.id) {
+      _fallBackToMpv('ExoPlayer error');
+    }
+  }
+
+  void _fallBackToMpv(String why) {
+    _forceMpvFor = _item.id;
+    _note('switching to mpv: $why');
+    _showToast('Using the compatible player');
+    _open(pos);
+  }
+
+  static const _exoVideo = {'h264', 'hevc', 'vp9'};
+  static const _exoAudio = {'aac', 'mp3', 'ac3', 'eac3', 'opus', 'vorbis', 'flac'};
+
+  /// Can the phone's own player (ExoPlayer) handle this file? DTS, TrueHD, AV1 and a few other
+  /// formats have no decoder on most phones, so those go to mpv.
+  bool _exoCapable(Item f, _TrackPlan plan) {
+    if (!_android || !settings.hardwareDecoding) return false;
+    if (_forceMpvFor == f.id) return false;
+    switch (settings.androidEngine) {
+      case 'mpv':
+        return false;
+      case 'exo':
+        return true;
+    }
+    final v = f.streams.where((s) => s.type == 'Video');
+    if (v.isNotEmpty) {
+      final s = v.first;
+      final c = (s.codec ?? '').toLowerCase();
+      if (!_exoVideo.contains(c)) return false;
+      if (c == 'h264' && (s.bitDepth ?? 8) > 8) return false;
+    }
+    final a = f.streams.where((s) => s.type == 'Audio').toList();
+    if (a.isNotEmpty) {
+      var ord = plan.audio ?? a.indexWhere((s) => s.isDefault);
+      if (ord < 0 || ord >= a.length) ord = 0;
+      final c = (a[ord].codec ?? '').toLowerCase();
+      if (!_exoAudio.contains(c) && !c.startsWith('pcm')) return false;
+    }
+    return true;
+  }
+
+  Future<PlayEngine> _useEngine(Item f, _TrackPlan plan) async {
+    final wantExo = _exoCapable(f, plan);
+    final cur = _eng;
+    if (cur != null && (cur.kind == 'exo') == wantExo) return cur;
+    if (cur != null) {
+      for (final s in _subs) {
+        s.cancel();
+      }
+      _subs.clear();
+      _eng = null;
+      await cur.dispose();
+    }
+    final e = wantExo
+        ? ExoEngine()
+        : MpvEngine(
+            // phones have little memory to spare
+            bufferBytes: (_android ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
+            hardware: settings.hardwareDecoding,
+          );
+    _eng = e;
+    if (e is ExoEngine) e.subtitleLoader = (ord) => _loadSubtitle(e, ord);
+    _attach(e);
+    _note('engine: ${e.kind}');
+    if (mounted) setState(() {});
+    return e;
+  }
+
   /// Leaving the app (home button, another app): save the place and pause, so "Resume" is right.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       api.reportProgress(_item.id, _ticks, true);
-      if (playing) player.pause();
+      if (playing) _eng?.pause();
     }
   }
 
@@ -227,7 +282,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     api.reportStop(_item.id, _ticks);
     if (_fullscreen) windowManager.setFullScreen(false);
     displayMatcher.restore();
-    player.dispose();
+    _eng?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (_android) SystemChrome.setPreferredOrientations([]);
     super.dispose();
@@ -321,30 +376,42 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     if (!mounted || _item.id != it.id) return;
 
-    // 3. Decoder options, 4. open paused, jump to where you left off, then play.
+    // 3. Which audio and subtitle to start with, and which engine plays the file.
+    final plan = await _planTracks(f);
+    final e = await _useEngine(f, plan);
+    if (!mounted || _item.id != it.id) return;
+    if (e.kind == 'mpv') await _applyMpvSettings(f, plan);
+
+    // 4. Open paused, jump to where you left off, then play.
     // (Doing the jump ourselves works on phones that ignore the player's own "start" option.)
-    await _applySettings(f);
     _userSeeked = false;
     _quiet(8);
     try {
-      await player.open(
-        Media(
-          api.streamUrl(it.id, sourceId: (src != null && src.id != it.id) ? src.id : null),
-          httpHeaders: {'User-Agent': 'PR1ME/0.7'},
-        ),
-        play: false,
+      await e.open(
+        api.streamUrl(it.id, sourceId: (src != null && src.id != it.id) ? src.id : null),
+        headers: {'User-Agent': 'PR1ME/0.10'},
       );
+      if (e is ExoEngine) {
+        final ok = await _applyExoPlan(e, f, plan);
+        if (!ok) {
+          _fallBackToMpv('no usable sound track');
+          return;
+        }
+      }
       if (start > Duration.zero) {
-        await _waitForDuration();
-        await player.seek(start);
+        await _waitForDuration(e);
+        await e.seek(start);
       }
       _quiet(6);
-      await player.play();
-    } catch (e) {
-      _note('open failed: $e');
+      await e.play();
+    } catch (err) {
+      _note('open failed: $err');
+      if (e.kind == 'exo' && settings.androidEngine == 'auto' && _forceMpvFor != it.id) {
+        _fallBackToMpv('ExoPlayer could not open it');
+      }
       return;
     }
-    if (_rate != 1.0) player.setRate(_rate);
+    if (_rate != 1.0) e.setRate(_rate);
     if (start > const Duration(seconds: 10)) _resumeGuard(start);
     api.reportStart(it.id, start.inMicroseconds * 10);
     Future.delayed(const Duration(seconds: 3), _probe);
@@ -407,12 +474,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (_) {}
   }
 
-  Future<void> _waitForDuration() async {
-    if (player.state.duration > Duration.zero) return;
+  Future<void> _waitForDuration(PlayEngine e) async {
+    if (e.durationNow > Duration.zero) return;
     try {
-      await player.stream.duration
-          .firstWhere((d) => d > Duration.zero)
-          .timeout(const Duration(seconds: 10));
+      await e.duration.firstWhere((d) => d > Duration.zero).timeout(const Duration(seconds: 10));
     } catch (_) {}
   }
 
@@ -420,14 +485,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _resumeGuard(Duration want) {
     Future.delayed(const Duration(milliseconds: 1500), () {
       if (!mounted || _userSeeked) return;
-      if (pos < want - const Duration(seconds: 15)) player.seek(want);
+      if (pos < want - const Duration(seconds: 15)) _eng?.seek(want);
     });
   }
 
   /// Which Android video decoder to ask for, or null to leave the player's own choice alone.
   String? _androidHwdec(Item f) {
     if (!settings.hardwareDecoding) return 'no';
-    if (_embed) return 'mediacodec';
     switch (settings.androidDecoder) {
       case 'direct':
         return 'mediacodec';
@@ -446,9 +510,50 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return null;
   }
 
+  /// Which audio and subtitle this file should start with: what this file (or this series) was
+  /// last set to, otherwise automatic.
+  Future<_TrackPlan> _planTracks(Item f) async {
+    await trackMemory.load();
+    final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
+    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final sameFile = f.type != 'Episode';
+
+    int? audio;
+    final wantA = trackMemory.audioFor(f);
+    if (wantA != null && audioStreams.length > 1) {
+      audio = TrackMemory.match(
+        wantA,
+        [for (var k = 0; k < audioStreams.length; k++) TrackPick.fromStream(audioStreams[k], k)],
+        sameFile: sameFile,
+      );
+    }
+
+    var subOff = settings.subLang == 'off';
+    int? sub;
+    final wantS = trackMemory.subtitleFor(f);
+    if (wantS != null) {
+      if (wantS.off) {
+        subOff = true;
+      } else if (subStreams.isNotEmpty) {
+        final i = TrackMemory.match(
+          wantS,
+          [for (var k = 0; k < subStreams.length; k++) TrackPick.fromStream(subStreams[k], k)],
+          sameFile: sameFile,
+        );
+        // picture subtitles can't be drawn on phones, so those are never switched on for you
+        if (i != null && !_imageSub(subStreams[i].codec)) {
+          sub = i;
+          subOff = false;
+        }
+      }
+    }
+    return _TrackPlan(audio, sub, subOff);
+  }
+
   /// Decoder and language options handed to mpv before the file opens.
-  Future<void> _applySettings(Item f) async {
-    final p = player.platform as dynamic;
+  /// mpv numbers tracks of each kind from 1, in the same order the server lists them.
+  Future<void> _applyMpvSettings(Item f, _TrackPlan plan) async {
+    final p = _eng!.mpv as dynamic;
     if (_android) {
       if (_defaultHwdec == null) {
         try {
@@ -462,44 +567,71 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (settings.subLang.isNotEmpty && settings.subLang != 'off') {
       await _prop(p, 'slang', settings.subLang);
     }
-
-    // Audio and subtitle: what this file (or this series) was last set to, otherwise automatic.
-    // Chosen before the file opens, so the right tracks play from the very first second.
-    // mpv numbers tracks of each kind from 1, in the same order the server lists them.
-    await trackMemory.load();
-    final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
-    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
-    final sameFile = f.type != 'Episode';
-
-    var aid = 'auto';
-    final wantA = trackMemory.audioFor(f);
-    if (wantA != null && audioStreams.length > 1) {
-      final i = TrackMemory.match(
-        wantA,
-        [for (var k = 0; k < audioStreams.length; k++) TrackPick.fromStream(audioStreams[k], k)],
-        sameFile: sameFile,
-      );
-      if (i != null) aid = '${i + 1}';
-    }
+    final aid = plan.audio != null ? '${plan.audio! + 1}' : 'auto';
+    final sid = plan.subOff ? 'no' : (plan.sub != null ? '${plan.sub! + 1}' : 'auto');
     await _prop(p, 'aid', aid);
-
-    var sid = settings.subLang == 'off' ? 'no' : 'auto';
-    final wantS = trackMemory.subtitleFor(f);
-    if (wantS != null) {
-      if (wantS.off) {
-        sid = 'no';
-      } else if (subStreams.isNotEmpty) {
-        final i = TrackMemory.match(
-          wantS,
-          [for (var k = 0; k < subStreams.length; k++) TrackPick.fromStream(subStreams[k], k)],
-          sameFile: sameFile,
-        );
-        // picture subtitles can't be drawn on phones, so those are never switched on for you
-        if (i != null && !_imageSub(subStreams[i].codec)) sid = '${i + 1}';
-      }
-    }
     await _prop(p, 'sid', sid);
     _note('tracks: audio=$aid subtitle=$sid');
+  }
+
+  /// ExoPlayer: describe the file's tracks to the menu, pick the remembered ones.
+  /// Returns false when the file has sound that ExoPlayer can't play on this phone.
+  Future<bool> _applyExoPlan(ExoEngine e, Item f, _TrackPlan plan) async {
+    final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
+    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    e.provideTracks(
+      audio: [
+        for (var i = 0; i < audioStreams.length; i++)
+          AudioTrack('$i', audioStreams[i].title, audioStreams[i].language),
+      ],
+      subtitles: [
+        for (var i = 0; i < subStreams.length; i++)
+          SubtitleTrack('$i', subStreams[i].title, subStreams[i].language),
+      ],
+    );
+
+    if (audioStreams.isNotEmpty) {
+      final info = await e.audioInfo();
+      if (!info.selected && settings.androidEngine == 'auto') return false;
+      if (plan.audio != null && '${plan.audio}' != e.audioId) {
+        await e.setAudioTrack(AudioTrack('${plan.audio}', null, null));
+      }
+    }
+
+    int? sub = plan.sub;
+    if (sub == null && !plan.subOff && settings.subLang.isNotEmpty && settings.subLang != 'off') {
+      final want = settings.subLang.toLowerCase();
+      for (var i = 0; i < subStreams.length; i++) {
+        final l = (subStreams[i].language ?? '').toLowerCase();
+        if (l.isNotEmpty && (l == want || l.startsWith(want) || want.startsWith(l)) && !_imageSub(subStreams[i].codec)) {
+          sub = i;
+          break;
+        }
+      }
+    }
+    if (sub != null) await e.setSubtitleTrack(SubtitleTrack('$sub', null, null));
+    _note('tracks: audio=${e.audioId} subtitle=${sub ?? 'off'}');
+    return true;
+  }
+
+  /// Downloads a text subtitle from the server and hands it to ExoPlayer's overlay.
+  Future<void> _loadSubtitle(ExoEngine e, int? ord) async {
+    if (ord == null) {
+      e.setCues(null);
+      return;
+    }
+    final f = _full ?? _item;
+    final streams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    if (ord < 0 || ord >= streams.length) return;
+    final s = streams[ord];
+    if (_imageSub(s.codec) || const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}.contains((s.codec ?? '').toLowerCase())) {
+      e.setCues(null);
+      _showToast('Picture subtitles can\'t be shown');
+      return;
+    }
+    final url = api.subtitleUrl(f.id, _source?.id ?? f.id, s.index);
+    final cues = await fetchSubtitleCues(url);
+    if (_eng == e) e.setCues(cues);
   }
 
   bool _imageSub(String? c) =>
@@ -567,7 +699,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } else {
       await castService.castJellyfin(d, it.id, start);
     }
-    await player.pause();
+    await _eng?.pause();
     _cast.begin(d);
     if (mounted) setState(() {});
   }
@@ -583,11 +715,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// Every 2 seconds while playing: if the video filter chain has stopped producing frames
   /// (a frozen picture while the clock and sound keep going), kick the decoder.
   Future<void> _freezeCheck() async {
-    if (!mounted || !playing || buffering || _embed || _cast.active) return;
+    if (!mounted || !playing || buffering || _eng?.kind != 'mpv' || _cast.active) return;
     if (DateTime.now().isBefore(_quietUntil)) return;
     if (vw == 0 || vh == 0 || _rate != 1.0 || _boost) return;
     try {
-      final p = player.platform as dynamic;
+      final p = _eng!.mpv as dynamic;
       final raw = await p.getProperty('estimated-vf-fps');
       final fps = double.tryParse('$raw');
       if (fps == null) return;
@@ -609,7 +741,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final now = DateTime.now();
     _recoveries = now.difference(_lastRecover) < const Duration(seconds: 90) ? _recoveries + 1 : 1;
     _lastRecover = now;
-    final p = player.platform as dynamic;
+    final p = _eng!.mpv as dynamic;
     _note('video froze, recovery step $_recoveries');
     if (_recoveries >= 2) {
       final next = _recoveries == 2 ? (_android ? 'mediacodec-copy' : 'auto-copy') : 'no';
@@ -618,16 +750,31 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     _quiet(5);
     final at = pos;
-    await player.seek(at > const Duration(seconds: 1) ? at - const Duration(seconds: 1) : at);
+    await _eng?.seek(at > const Duration(seconds: 1) ? at - const Duration(seconds: 1) : at);
     if (mounted) _showToast('Video recovered');
   }
 
-  Future<void> _setDelay(String prop, double v) => _prop(player.platform as dynamic, prop, v.toStringAsFixed(2));
+  Future<void> _setDelay(String prop, double v) async {
+    final e = _eng;
+    if (e is ExoEngine) {
+      if (prop == 'sub-delay') e.setSubtitleDelay(v);
+      return; // ExoPlayer has no sound delay setting
+    }
+    if (e != null) await _prop(e.mpv as dynamic, prop, v.toStringAsFixed(2));
+  }
 
   /// Ask mpv which decoder and codecs are really in use.
   Future<void> _probe() async {
+    final e = _eng;
+    if (e == null) return;
+    if (e.kind == 'exo') {
+      if (mounted) {
+        setState(() => decode = 'engine=ExoPlayer (hardware, direct to screen)  video=${vw}x$vh  audio track=${e.audioId}');
+      }
+      return;
+    }
     try {
-      final p = player.platform as dynamic;
+      final p = e.mpv as dynamic;
       final hw = await p.getProperty('hwdec-current');
       final vf = await p.getProperty('video-format');
       final ac = await p.getProperty('audio-codec-name');
@@ -636,7 +783,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final dropDec = await p.getProperty('decoder-frame-drop-count');
       if (mounted) {
         setState(() => decode =
-            'hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec');
+            'engine=mpv  hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec');
       }
       debugPrint('[prism] decode: hwdec=$hw video=$vf audio=$ac fps=$fps dropped=$dropVo/$dropDec');
     } catch (_) {}
@@ -704,7 +851,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (t < Duration.zero) t = Duration.zero;
     if (dur > Duration.zero && t > dur) t = dur;
     _quiet(5);
-    player.seek(t);
+    _eng?.seek(t);
     _syncNotifiers();
     setState(() => showControls = true);
     _scheduleHide();
@@ -712,13 +859,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   void _setBoost(bool on) {
     if (_boost == on) return;
-    player.setRate(on ? 2.0 : _rate);
+    _eng?.setRate(on ? 2.0 : _rate);
     setState(() => _boost = on);
   }
 
   void _setRate(double r) {
     setState(() => _rate = r);
-    player.setRate(r);
+    _eng?.setRate(r);
   }
 
   void _setFill(bool f) {
@@ -732,7 +879,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     setState(() => _sleepMin = m);
     if (m > 0) {
       _sleep = Timer(Duration(minutes: m), () {
-        player.pause();
+        _eng?.pause();
         if (mounted) {
           setState(() => _sleepMin = 0);
           _showToast('Sleep timer: paused');
@@ -772,7 +919,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (_android) {
       deviceControls.setVolume(v);
     } else {
-      player.setVolume(v * 100);
+      _eng?.setVolume(v * 100);
     }
     _showHud('volume', v);
   }
@@ -984,7 +1131,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         IconButton.filled(
           iconSize: 48,
           icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
-          onPressed: player.playOrPause,
+          onPressed: () => _eng?.playOrPause(),
         ),
         const SizedBox(width: 26),
         IconButton(
@@ -1019,7 +1166,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   onSeek: (t) {
                     _userSeeked = true;
                     _quiet(5);
-                    player.seek(t);
+                    _eng?.seek(t);
                     _posN.value = t;
                     _scheduleHide();
                   },
@@ -1045,15 +1192,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           session: _cast,
           onCast: _castTo,
           onStopped: (at) {
-            if (at != null && at > Duration.zero) player.seek(at);
-            player.play();
+            if (at != null && at > Duration.zero) _eng?.seek(at);
+            _eng?.play();
             setState(() {});
           },
         );
       case 'tracks':
         return TracksPanel(
           key: const ValueKey('tracks'),
-          player: player,
+          currentAudioId: _eng?.audioId ?? 'auto',
+          currentSubtitleId: _eng?.subtitleId ?? 'auto',
+          onSetAudio: (t) => _eng?.setAudioTrack(t),
+          onSetSubtitle: (t) => _eng?.setSubtitleTrack(t),
           tracks: tracks,
           streams: _full?.streams ?? const [],
           style: settings.subStyle,
@@ -1162,7 +1312,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent) {
               if (event.logicalKey == LogicalKeyboardKey.space) {
-                player.playOrPause();
+                _eng?.playOrPause();
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -1252,19 +1402,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Center(
-                      child: Video(
-                        controller: controller,
-                        // our own controls only: without this media_kit draws a second
-                        // player interface (red progress bar) underneath ours
-                        controls: NoVideoControls,
-                        fit: _fill ? BoxFit.cover : BoxFit.contain,
-                        subtitleViewConfiguration: SubtitleViewConfiguration(
-                          visible: true,
-                          style: style.textStyle(),
-                          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomPadding),
-                        ),
-                      ),
+                    SizedBox.expand(
+                      child: _eng == null
+                          ? const ColoredBox(color: Colors.black)
+                          : _eng!.buildVideo(
+                              context,
+                              fit: _fill ? BoxFit.cover : BoxFit.contain,
+                              style: style,
+                            ),
                     ),
                     if (buffering)
                       const Center(
@@ -1315,7 +1460,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                 onPressed: () {
                                   _userSeeked = true;
                                   _quiet(5);
-                                  player.seek(seg.end);
+                                  _eng?.seek(seg.end);
                                   _syncNotifiers();
                                 },
                                 child: Text(_segLabel(seg.type)),

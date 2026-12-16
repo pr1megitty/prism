@@ -39,56 +39,174 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  bool _showPass = false;
+
+  InputDecoration _field(String label, {String? hint, IconData? icon, Widget? suffix}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: icon == null ? null : Icon(icon, size: 20),
+        suffixIcon: suffix,
+        filled: true,
+        fillColor: Colors.white.withAlpha(14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withAlpha(30)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withAlpha(30)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: kAccent, width: 1.6),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(24),
-            children: [
-              Icon(Icons.blur_on, size: 64, color: kAccent),
-              const SizedBox(height: 8),
-              const Text('PR1ME',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-              const Text('Direct play. Everything.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
-              const SizedBox(height: 32),
-              TextField(
-                controller: _server,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                    labelText: 'Server address', hintText: 'https://jellyfin.example.com'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                  controller: _user,
-                  decoration: const InputDecoration(labelText: 'Username')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _pass,
-                obscureText: true,
-                onSubmitted: (_) => _login(),
-                decoration: const InputDecoration(labelText: 'Password'),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.6),
+            radius: 1.3,
+            colors: [kAccent.withAlpha(46), kBg, Colors.black],
+            stops: const [0.0, 0.55, 1.0],
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(32, 34, 32, 30),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(12),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white.withAlpha(26)),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 50, offset: Offset(0, 24))],
                 ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: _busy ? null : _login,
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                child: _busy
-                    ? const SizedBox(
-                        width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Sign in'),
+                child: AutofillGroup(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: [BoxShadow(color: kAccent.withAlpha(110), blurRadius: 36)],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(22),
+                            child: Image.asset('assets/logo.png', width: 84, height: 84),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      const Text(
+                        'PR1ME PRIVATE SCREENING',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: 4),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Curated movies & series, ready when you are.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 15, color: Colors.white60),
+                      ),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white.withAlpha(40)),
+                          ),
+                          child: const Text(
+                            'Members only · Please do not share your account',
+                            style: TextStyle(fontSize: 12, color: Colors.white54),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                      const Text('Please sign in',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 18),
+                      TextField(
+                        controller: _server,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        decoration: _field('Server address',
+                            hint: 'https://jellyfin.example.com', icon: Icons.dns_outlined),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _user,
+                        autofillHints: const [AutofillHints.username],
+                        autocorrect: false,
+                        textInputAction: TextInputAction.next,
+                        decoration: _field('User', icon: Icons.person_outline),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _pass,
+                        obscureText: !_showPass,
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _busy ? null : _login(),
+                        decoration: _field(
+                          'Password',
+                          icon: Icons.lock_outline,
+                          suffix: IconButton(
+                            tooltip: _showPass ? 'Hide password' : 'Show password',
+                            icon: Icon(_showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                size: 20),
+                            onPressed: () => setState(() => _showPass = !_showPass),
+                          ),
+                        ),
+                      ),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withAlpha(28),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(children: [
+                              const Icon(Icons.error_outline, size: 18, color: Colors.redAccent),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13))),
+                            ]),
+                          ),
+                        ),
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        height: 54,
+                        child: FilledButton(
+                          onPressed: _busy ? null : _login,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          ),
+                          child: _busy
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.black))
+                              : const Text('Sign In'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),

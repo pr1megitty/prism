@@ -21,6 +21,9 @@ class AppSettings {
   /// Automatic keeps the player's own choice, except for 10-bit video at 1080p or less.
   String androidDecoder = 'auto';
 
+  /// Android player engine: auto (ExoPlayer when the phone can play the file) | exo | mpv.
+  String androidEngine = 'auto';
+
   /// Which version of a movie to play when the library has several: auto | best.
   String versionPref = 'auto';
 
@@ -68,6 +71,7 @@ class AppSettings {
     showDiagnostics = _p.getBool('diag') ?? false;
     matchRefresh = _p.getBool('matchRefresh') ?? true;
     androidDecoder = _p.getString('androidDecoder') ?? 'auto';
+    androidEngine = _p.getString('androidEngine') ?? 'auto';
     versionPref = _p.getString('versionPref') ?? 'auto';
     syncTheme = _p.getBool('syncTheme') ?? true;
     textScale = _p.getDouble('textScale') ?? 1.0;
@@ -88,6 +92,7 @@ class AppSettings {
     await _p.setBool('diag', showDiagnostics);
     await _p.setBool('matchRefresh', matchRefresh);
     await _p.setString('androidDecoder', androidDecoder);
+    await _p.setString('androidEngine', androidEngine);
     await _p.setString('versionPref', versionPref);
     await _p.setBool('syncTheme', syncTheme);
     await _p.setDouble('textScale', textScale);

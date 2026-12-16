@@ -28,6 +28,7 @@ DisableReadyPage=yes
 DisableFinishedPage=yes
 OutputDir=..\dist
 OutputBaseFilename=PR1ME-Setup-{#MyAppVersion}
+SetupIconFile=..\windows\runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

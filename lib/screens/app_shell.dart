@@ -47,7 +47,10 @@ class _AppShellState extends State<AppShell> {
               labelType: NavigationRailLabelType.all,
               leading: Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
-                child: Icon(Icons.blur_on, size: 34, color: kAccent),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset('assets/logo.png', width: 44, height: 44),
+                ),
               ),
               destinations: const [
                 NavigationRailDestination(

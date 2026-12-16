@@ -107,7 +107,10 @@ Widget _pageHeader(String title, VoidCallback onBack) => Padding(
 // ------------------------------------------------------------------ subtitles + audio
 
 class TracksPanel extends StatefulWidget {
-  final Player player;
+  /// What is playing now, and how to change it. Works for any playback engine.
+  final String currentAudioId, currentSubtitleId;
+  final ValueChanged<AudioTrack> onSetAudio;
+  final ValueChanged<SubtitleTrack> onSetSubtitle;
   final Tracks tracks;
   final List<StreamInfo> streams;
   final SubStyle style;
@@ -122,7 +125,10 @@ class TracksPanel extends StatefulWidget {
   final bool startOnAudio;
   const TracksPanel({
     super.key,
-    required this.player,
+    required this.currentAudioId,
+    required this.currentSubtitleId,
+    required this.onSetAudio,
+    required this.onSetSubtitle,
     required this.tracks,
     required this.streams,
     required this.style,
@@ -179,7 +185,7 @@ class _TracksPanelState extends State<TracksPanel> {
           id: t.id,
           label: s != null ? audioStreamLabel(s) : _fallback(t.title, t.language, t.id),
           pick: () {
-            widget.player.setAudioTrack(t);
+            widget.onSetAudio(t);
             setState(() => _selA = t.id);
             widget.onAudioPicked(ord);
           },
@@ -197,7 +203,7 @@ class _TracksPanelState extends State<TracksPanel> {
             id: t.id,
             label: 'Off',
             pick: () {
-              widget.player.setSubtitleTrack(t);
+              widget.onSetSubtitle(t);
               setState(() => _selS = t.id);
               widget.onSubtitlePicked(null);
             },
@@ -213,7 +219,7 @@ class _TracksPanelState extends State<TracksPanel> {
               ? subtitleStreamLabel(s) + (_isImageSub(s.codec) ? _imgNote : '')
               : _fallback(t.title, t.language, t.id),
           pick: () {
-            widget.player.setSubtitleTrack(t);
+            widget.onSetSubtitle(t);
             setState(() => _selS = t.id);
             widget.onSubtitlePicked(ord);
           },
@@ -360,8 +366,8 @@ class _TracksPanelState extends State<TracksPanel> {
   Widget _mainPage() {
     final entries = _entries();
     final curId = _audio
-        ? (_selA ?? widget.player.state.track.audio.id)
-        : (_selS ?? widget.player.state.track.subtitle.id);
+        ? (_selA ?? widget.currentAudioId)
+        : (_selS ?? widget.currentSubtitleId);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

@@ -148,14 +148,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (Platform.isAndroid)
               ListTile(
-                title: const Text('Video decoder'),
+                title: const Text('Player engine'),
                 subtitle: const Text(
-                    'Automatic sends frames straight from the phone\'s decoder to the screen, like YouTube and Netflix. '
-                    'If a video shows garbled frames or stutters, try another option. Applies to the next video you start.'),
+                    'Automatic uses ExoPlayer, the same engine as YouTube and Netflix, whenever your phone can play the file. '
+                    'It gives smooth 4K, correct HDR colours and no broken pixels. Files with DTS or TrueHD sound use the other engine. '
+                    'Applies to the next video you start.'),
+                trailing: _dropdown<String>(
+                  settings.androidEngine,
+                  const {
+                    'auto': 'Automatic (recommended)',
+                    'exo': 'ExoPlayer only',
+                    'mpv': 'mpv only',
+                  },
+                  (v) => _changed(() => settings.androidEngine = v),
+                ),
+              ),
+            if (Platform.isAndroid)
+              ListTile(
+                title: const Text('mpv video decoder'),
+                subtitle: const Text(
+                    'Only used when mpv plays the file. If a video shows garbled frames or stutters, try another option.'),
                 trailing: _dropdown<String>(
                   settings.androidDecoder,
                   const {
-                    'auto': 'Automatic (direct to screen)',
+                    'auto': 'Automatic',
                     'direct': 'Hardware (direct)',
                     'copy': 'Hardware (compatible)',
                     'software': 'Software',

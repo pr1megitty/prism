@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../seerr/seerr_client.dart';
+import '../seerr/seerr_widgets.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
@@ -19,6 +21,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _deb;
   List<Item>? _results;
   List<Item> _episodes = const [];
+  List<SeerrItem> _seerr = const [];
   bool _loading = false;
   String? _error;
   int _seq = 0;
@@ -38,6 +41,7 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() {
         _results = null;
         _episodes = const [];
+        _seerr = const [];
         _loading = false;
         _error = null;
       });
@@ -50,6 +54,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final my = ++_seq;
     setState(() => _loading = true);
     try {
+      // Seerr suggestions load alongside the library results, like the search on the server
+      final wanted = seerr.connected ? seerr.search(q).catchError((_) => <SeerrItem>[]) : null;
       final all = await Future.wait([
         api.search(q),
         api.searchEpisodes(q).catchError((_) => <Item>[]),
@@ -60,6 +66,16 @@ class _SearchScreenState extends State<SearchScreen> {
         _episodes = all[1];
         _error = null;
       });
+      if (wanted != null) {
+        final found = await wanted;
+        if (!mounted || my != _seq) return;
+        setState(() => _seerr = [
+              for (final x in found)
+                if (x.status != 5 && (x.mediaType == 'movie' || x.mediaType == 'tv')) x,
+            ].take(18).toList());
+      } else if (_seerr.isNotEmpty) {
+        setState(() => _seerr = const []);
+      }
     } catch (e) {
       if (!mounted || my != _seq) return;
       setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
@@ -125,7 +141,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final movies = r.where((i) => i.type == 'Movie').toList();
     final series = r.where((i) => i.type == 'Series').toList();
     final sets = r.where((i) => i.type == 'BoxSet').toList();
-    if (r.isEmpty && _episodes.isEmpty && !_loading) {
+    if (r.isEmpty && _episodes.isEmpty && _seerr.isEmpty && !_loading) {
       return const Center(child: Text('No results', style: TextStyle(color: Colors.white38)));
     }
     return CustomScrollView(
@@ -162,6 +178,43 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ],
+        if (_seerr.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 26, 24, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Container(
+                      width: 4,
+                      height: 18,
+                      decoration: BoxDecoration(color: const Color(0xFFC4B5FD), borderRadius: BorderRadius.circular(2)),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text('Discover on Seerr', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  ]),
+                  if (r.isEmpty && _episodes.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text('Not in your library yet. Tap a title to request it.',
+                          style: TextStyle(color: Colors.white54, fontSize: 13)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+            sliver: SliverGrid(
+              gridDelegate: _grid,
+              delegate: SliverChildBuilderDelegate(
+                (_, i) => SeerrCard(item: _seerr[i], width: 170),
+                childCount: _seerr.length,
+              ),
+            ),
+          ),
+        ],
         const SliverToBoxAdapter(child: SizedBox(height: 40)),
       ],
     );
@@ -179,7 +232,7 @@ class _SearchScreenState extends State<SearchScreen> {
               onChanged: _onChanged,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'Search your library',
+                hintText: seerr.connected ? 'Search your library and Seerr' : 'Search your library',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _loading
                     ? const Padding(

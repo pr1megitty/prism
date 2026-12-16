@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "lol.pr1me" "\0"
-            VALUE "FileDescription", "prism" "\0"
+            VALUE "FileDescription", "PR1ME" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "prism" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 lol.pr1me. All rights reserved." "\0"
             VALUE "OriginalFilename", "prism.exe" "\0"
-            VALUE "ProductName", "prism" "\0"
+            VALUE "ProductName", "PR1ME" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

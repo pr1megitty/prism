@@ -752,6 +752,10 @@ class JellyfinApi {
     return '$server/Videos/$s/stream?static=true&MediaSourceId=$s&api_key=$token';
   }
 
+  /// A text subtitle of a file, converted by the server to SubRip. [index] is the stream index.
+  String subtitleUrl(String itemId, String sourceId, int index) =>
+      '$server/Videos/$itemId/$sourceId/Subtitles/$index/0/Stream.srt?api_key=$token';
+
   Map<String, dynamic> _pb(String id, int ticks, {bool paused = false}) => {
         'ItemId': id,
         'MediaSourceId': id,
