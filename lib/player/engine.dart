@@ -316,8 +316,8 @@ class ExoEngine implements PlayEngine {
   void provideTracks({required List<AudioTrack> audio, required List<SubtitleTrack> subtitles}) {
     if (_disposed) return;
     _tracks.add(Tracks(
-      audio: [const AudioTrack.auto(), const AudioTrack.no(), ...audio],
-      subtitle: [const SubtitleTrack.auto(), const SubtitleTrack.no(), ...subtitles],
+      audio: [AudioTrack.auto(), AudioTrack.no(), ...audio],
+      subtitle: [SubtitleTrack.auto(), SubtitleTrack.no(), ...subtitles],
     ));
   }
 
