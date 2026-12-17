@@ -149,14 +149,6 @@ class TracksPanel extends StatefulWidget {
 typedef _Entry = ({String id, String label, VoidCallback pick});
 
 class _TracksPanelState extends State<TracksPanel> {
-  static const String _imgNote = ' · image, not shown';
-
-  /// Picture subtitles (Blu-ray PGS, DVD) can't be drawn on phones.
-  bool _isImageSub(String? c) =>
-      Platform.isAndroid &&
-      const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}
-          .contains((c ?? '').toLowerCase());
-
   late bool _audio = widget.startOnAudio;
   String _page = 'main'; // main | timing | appearance
   String? _selA, _selS;
@@ -216,7 +208,7 @@ class _TracksPanelState extends State<TracksPanel> {
         out.add((
           id: t.id,
           label: s != null
-              ? subtitleStreamLabel(s) + (_isImageSub(s.codec) ? _imgNote : '')
+              ? subtitleStreamLabel(s)
               : _fallback(t.title, t.language, t.id),
           pick: () {
             widget.onSetSubtitle(t);
@@ -390,7 +382,7 @@ class _TracksPanelState extends State<TracksPanel> {
                   child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
                 ),
               for (final e in entries)
-                _checkRow(e.label, e.id == curId, e.label.endsWith(_imgNote) ? null : e.pick),
+                _checkRow(e.label, e.id == curId, e.pick),
               _divider(),
               _navRow('Adjust timing', _delayText, () => setState(() => _page = 'timing')),
               if (!_audio)

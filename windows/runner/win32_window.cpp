@@ -146,6 +146,19 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
 
+  // Taskbar (big) and title bar (small) icons, loaded at the exact sizes Windows asks for.
+  HINSTANCE module = GetModuleHandle(nullptr);
+  HICON big_icon = static_cast<HICON>(
+      LoadImage(module, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON,
+                GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+                LR_DEFAULTCOLOR));
+  HICON small_icon = static_cast<HICON>(
+      LoadImage(module, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON,
+                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                LR_DEFAULTCOLOR));
+  if (big_icon) SendMessage(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
+  if (small_icon) SendMessage(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
+
   return OnCreate();
 }
 

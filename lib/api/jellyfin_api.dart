@@ -15,7 +15,11 @@ class Person {
 class Chapter {
   final String name;
   final Duration start;
-  Chapter(this.name, this.start);
+
+  /// Position in the chapter list and the picture tag, when the server made chapter pictures.
+  final int index;
+  final String? imageTag;
+  Chapter(this.name, this.start, {this.index = 0, this.imageTag});
 }
 
 /// One audio, video or subtitle stream inside the file, as reported by the server.
@@ -202,11 +206,18 @@ class Item {
               p['PrimaryImageTag'] != null),
     ];
 
+    final chapterList = (j['Chapters'] as List?) ?? const [];
     final chapters = <Chapter>[
-      for (final c in (j['Chapters'] as List?) ?? const [])
-        if (c is Map)
-          Chapter('${c['Name'] ?? ''}',
-              Duration(milliseconds: ((c['StartPositionTicks'] as num?) ?? 0) ~/ 10000)),
+      for (var ci = 0; ci < chapterList.length; ci++)
+        if (chapterList[ci] is Map)
+          Chapter(
+            '${(chapterList[ci] as Map)['Name'] ?? ''}',
+            Duration(
+                milliseconds:
+                    (((chapterList[ci] as Map)['StartPositionTicks'] as num?) ?? 0) ~/ 10000),
+            index: ci,
+            imageTag: (chapterList[ci] as Map)['ImageTag']?.toString(),
+          ),
     ];
 
     final sources = <MediaSourceInfo>[
@@ -739,6 +750,10 @@ class JellyfinApi {
 
   String personImageUrl(String id) =>
       '$server/Items/$id/Images/Primary?maxHeight=240&quality=90&api_key=$token';
+
+  /// The picture the server made for a chapter (only exists if chapter images were extracted).
+  String chapterImageUrl(String itemId, int index, String tag) =>
+      '$server/Items/$itemId/Images/Chapter/$index?tag=$tag&maxWidth=400&api_key=$token';
 
   String trickplayUrl(String itemId, TrickplayInfo t, int sheet) =>
       '$server/Videos/$itemId/Trickplay/${t.width}/$sheet.jpg?MediaSourceId=${t.mediaSourceId}&api_key=$token';

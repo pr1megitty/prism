@@ -549,7 +549,11 @@ class ExoEngine implements PlayEngine {
         return Stack(
           fit: StackFit.expand,
           children: [
-            LayoutBuilder(
+            // A native video surface takes touches for itself and never gives them back, which
+            // left the screen dead once the controls hid. Ignore them here: the player screen's
+            // own gesture layer handles taps, swipes and the volume/brightness gestures.
+            IgnorePointer(
+              child: LayoutBuilder(
               builder: (context, box) {
                 final ar = size.width / size.height;
                 final cw = box.maxWidth, ch = box.maxHeight;
@@ -573,6 +577,7 @@ class ExoEngine implements PlayEngine {
                   ),
                 );
               },
+            ),
             ),
             IgnorePointer(
               child: ValueListenableBuilder<String>(

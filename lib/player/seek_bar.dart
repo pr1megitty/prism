@@ -12,6 +12,9 @@ const Color _played = Color(0xFFD0BCFF);
 class SeekBar extends StatefulWidget {
   final Duration position, duration, buffered;
   final List<Duration> chapterStarts;
+
+  /// Chapters with pictures serve as the preview when the server has no trickplay sheets.
+  final List<Chapter> chapters;
   final String itemId;
   final TrickplayInfo? trick;
   final ValueChanged<Duration> onSeek;
@@ -22,6 +25,7 @@ class SeekBar extends StatefulWidget {
     required this.duration,
     required this.buffered,
     required this.chapterStarts,
+    this.chapters = const [],
     required this.itemId,
     required this.trick,
     required this.onSeek,
@@ -93,6 +97,16 @@ class _SeekBarState extends State<SeekBar> {
     });
   }
 
+  /// The last chapter that starts at or before [t] and has a picture.
+  Chapter? _chapterAt(Duration t) {
+    Chapter? best;
+    for (final c in widget.chapters) {
+      if (c.imageTag == null || c.imageTag!.isEmpty) continue;
+      if (c.start <= t) best = c;
+    }
+    return best;
+  }
+
   Widget _preview(double w, double f) {
     final t = _at(f);
     const tw = 176.0;
@@ -112,6 +126,24 @@ class _SeekBarState extends State<SeekBar> {
                   border: Border.all(color: Colors.white24),
                 ),
                 child: TrickThumb(itemId: widget.itemId, trick: widget.trick!, at: t, width: tw - 2),
+              )
+            else if (_chapterAt(t) != null)
+              Container(
+                width: tw,
+                height: (tw - 2) * 9 / 16 + 2,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    api.chapterImageUrl(widget.itemId, _chapterAt(t)!.index, _chapterAt(t)!.imageTag!),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black54),
+                  ),
+                ),
               ),
             const SizedBox(height: 6),
             Container(

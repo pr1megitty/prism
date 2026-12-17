@@ -211,6 +211,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       case 'exo':
         return true;
     }
+    // a remembered picture subtitle means mpv plays the file (ExoPlayer can't draw it)
+    if (plan.sub != null) {
+      final subs = f.streams.where((s) => s.type == 'Subtitle' && !s.isExternal).toList();
+      if (plan.sub! < subs.length && _imageSub(subs[plan.sub!].codec)) return false;
+    }
     final v = f.streams.where((s) => s.type == 'Video');
     if (v.isNotEmpty) {
       final s = v.first;
@@ -540,8 +545,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           [for (var k = 0; k < subStreams.length; k++) TrackPick.fromStream(subStreams[k], k)],
           sameFile: sameFile,
         );
-        // picture subtitles can't be drawn on phones, so those are never switched on for you
-        if (i != null && !_imageSub(subStreams[i].codec)) {
+        if (i != null) {
           sub = i;
           subOff = false;
         }
@@ -571,7 +575,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final sid = plan.subOff ? 'no' : (plan.sub != null ? '${plan.sub! + 1}' : 'auto');
     await _prop(p, 'aid', aid);
     await _prop(p, 'sid', sid);
-    _note('tracks: audio=$aid subtitle=$sid');
+    final subs = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final picture = plan.sub != null && plan.sub! < subs.length && _imageSub(subs[plan.sub!].codec);
+    // mpv draws picture subtitles itself; text stays in the app's own subtitle style
+    await _prop(p, 'sub-visibility', picture ? 'yes' : 'no');
+    _note('tracks: audio=$aid subtitle=$sid${picture ? ' (picture)' : ''}');
   }
 
   /// ExoPlayer: describe the file's tracks to the menu, pick the remembered ones.
@@ -624,9 +632,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final streams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
     if (ord < 0 || ord >= streams.length) return;
     final s = streams[ord];
-    if (_imageSub(s.codec) || const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}.contains((s.codec ?? '').toLowerCase())) {
-      e.setCues(null);
-      _showToast('Picture subtitles can\'t be shown');
+    if (_imageSub(s.codec)) {
+      e.setCues(null); // picture subtitles are handled by switching to mpv, see _chooseSubtitle
       return;
     }
     final url = api.subtitleUrl(f.id, _source?.id ?? f.id, s.index);
@@ -634,10 +641,44 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (_eng == e) e.setCues(cues);
   }
 
-  bool _imageSub(String? c) =>
-      _android &&
-      const {'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle'}
-          .contains((c ?? '').toLowerCase());
+  /// Blu-ray and DVD subtitles are pictures, not text. Only mpv can draw them.
+  static bool _imageSub(String? c) => const {
+        'hdmv_pgs_subtitle',
+        'pgssub',
+        'dvd_subtitle',
+        'dvdsub',
+        'dvb_subtitle',
+      }.contains((c ?? '').toLowerCase());
+
+  /// The person picked a subtitle in the menu. Text subtitles work in either engine. Picture
+  /// subtitles (PGS) need mpv, so on Android the file continues in mpv from the same spot.
+  Future<void> _chooseSubtitle(SubtitleTrack t) async {
+    final e = _eng;
+    if (e == null) return;
+    final f = _full ?? _item;
+    final streams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    int? ord;
+    final n = int.tryParse(t.id);
+    if (n != null) ord = e.kind == 'exo' ? n : n - 1; // mpv numbers from 1
+    final stream = (ord != null && ord >= 0 && ord < streams.length) ? streams[ord] : null;
+    final picture = stream != null && _imageSub(stream.codec);
+
+    if (e is ExoEngine && picture) {
+      if (settings.androidEngine == 'exo') {
+        _showToast('Picture subtitles need the mpv engine (Settings, Player engine)');
+        return;
+      }
+      _onSubtitlePicked(ord);
+      _forceMpvFor = _item.id;
+      _showToast('Switching player to show picture subtitles');
+      _open(pos);
+      return;
+    }
+    await e.setSubtitleTrack(t);
+    if (e.kind == 'mpv') {
+      await _prop(e.mpv as dynamic, 'sub-visibility', picture ? 'yes' : 'no');
+    }
+  }
 
   /// The person picked an audio track in the menu: remember it for this file and series.
   void _onAudioPicked(int ord) {
@@ -764,12 +805,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   /// Ask mpv which decoder and codecs are really in use.
+  /// Where the seek-bar preview pictures come from, for the diagnostics.
+  String get _previewKind {
+    final f = _full;
+    if (f?.trickplay != null) return 'trickplay';
+    if ((f?.chapters ?? const <Chapter>[]).any((c) => (c.imageTag ?? '').isNotEmpty)) {
+      return 'chapter pictures';
+    }
+    return 'none (server has not made preview images for this file)';
+  }
+
   Future<void> _probe() async {
     final e = _eng;
     if (e == null) return;
     if (e.kind == 'exo') {
       if (mounted) {
-        setState(() => decode = 'engine=ExoPlayer (hardware, direct to screen)  video=${vw}x$vh  audio track=${e.audioId}');
+        setState(() => decode = 'engine=ExoPlayer (hardware, direct to screen)  video=${vw}x$vh  audio track=${e.audioId}\nseek preview: $_previewKind');
       }
       return;
     }
@@ -783,7 +834,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final dropDec = await p.getProperty('decoder-frame-drop-count');
       if (mounted) {
         setState(() => decode =
-            'engine=mpv  hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec');
+            'engine=mpv  hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec\nseek preview: $_previewKind');
       }
       debugPrint('[prism] decode: hwdec=$hw video=$vf audio=$ac fps=$fps dropped=$dropVo/$dropDec');
     } catch (_) {}
@@ -1163,6 +1214,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   itemId: _item.id,
                   trick: _full?.trickplay,
                   chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
+                  chapters: _full?.chapters ?? const <Chapter>[],
                   onSeek: (t) {
                     _userSeeked = true;
                     _quiet(5);
@@ -1203,7 +1255,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           currentAudioId: _eng?.audioId ?? 'auto',
           currentSubtitleId: _eng?.subtitleId ?? 'auto',
           onSetAudio: (t) => _eng?.setAudioTrack(t),
-          onSetSubtitle: (t) => _eng?.setSubtitleTrack(t),
+          onSetSubtitle: _chooseSubtitle,
           tracks: tracks,
           streams: _full?.streams ?? const [],
           style: settings.subStyle,
@@ -1356,6 +1408,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             child: Listener(
               onPointerSignal: _wheel,
               child: GestureDetector(
+                // catch touches anywhere, even where nothing else is drawn (controls hidden)
+                behavior: HitTestBehavior.opaque,
                 onTap: _toggleControls,
                 onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
                 onDoubleTap: () {
