@@ -55,7 +55,7 @@ class PrismApp extends StatelessWidget {
           builder: (context, child) => ValueListenableBuilder<double>(
             valueListenable: settings.textScaleN,
             builder: (context, scale, _) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(MediaQuery.sizeOf(context).shortestSide < 600 ? scale * 0.92 : scale)),
               child: child ?? const SizedBox.shrink(),
             ),
           ),

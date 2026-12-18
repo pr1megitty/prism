@@ -253,9 +253,10 @@ class _ItemRowState extends State<ItemRow> {
       );
 
   Widget _skeleton() {
-    final h = widget.wide ? 190.0 : 270.0;
-    final cw = widget.wide ? 227.0 : 130.0;
-    final ch = widget.wide ? 128.0 : 195.0;
+    final k = phoneScale(context);
+    final h = (widget.wide ? 190.0 : 270.0) * k;
+    final cw = (widget.wide ? 227.0 : 130.0) * k;
+    final ch = (widget.wide ? 128.0 : 195.0) * k;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -300,7 +301,7 @@ class _ItemRowState extends State<ItemRow> {
               onEnter: (_) => setState(() => _hover = true),
               onExit: (_) => setState(() => _hover = false),
               child: SizedBox(
-                height: allWide ? 190 : 270,
+                height: (allWide ? 190 : 270) * phoneScale(context),
                 child: Stack(
                   children: [
                     ListView.separated(
@@ -311,6 +312,7 @@ class _ItemRowState extends State<ItemRow> {
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
                       itemBuilder: (_, i) => PosterCard(
                         item: items[i],
+                        width: 130 * phoneScale(context),
                         onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
                       ),
                     ),

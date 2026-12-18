@@ -451,6 +451,50 @@ class JellyfinApi {
       }));
 
   /// Seasons of a series, in order.
+  /// Library browsing with sort, filter, genre and starting-letter ('#' = not a letter).
+  Future<({List<Item> items, int total})> browse({
+    String? parentId,
+    String sortBy = 'SortName',
+    bool descending = false,
+    String filter = 'all',
+    String? genre,
+    String? letter,
+    int start = 0,
+    int limit = 60,
+  }) async {
+    final filters = <String>[
+      if (filter == 'unplayed') 'IsUnplayed',
+      if (filter == 'played') 'IsPlayed',
+      if (filter == 'favorite' || parentId == null) 'IsFavorite',
+    ];
+    final q = <String, String>{
+      if (parentId != null) 'ParentId': parentId,
+      'IncludeItemTypes': 'Movie,Series,BoxSet',
+      'Recursive': 'true',
+      'SortBy': sortBy,
+      'SortOrder': descending ? 'Descending' : 'Ascending',
+      if (filters.isNotEmpty) 'Filters': filters.join(','),
+      if (genre != null) 'Genres': genre,
+      if (letter == '#') 'NameLessThan': 'A',
+      if (letter != null && letter != '#') 'NameStartsWith': letter,
+      'StartIndex': '$start',
+      'Limit': '$limit',
+      'EnableTotalRecordCount': 'true',
+      'Fields': 'Overview',
+    };
+    final j = await _get('/Users/$userId/Items', q);
+    return (items: _items(j), total: (j['TotalRecordCount'] as num?)?.toInt() ?? 0);
+  }
+
+  Future<List<String>> genres(String? parentId) async {
+    final j = await _get('/Genres', {
+      'UserId': userId!,
+      if (parentId != null) 'ParentId': parentId,
+      'SortBy': 'SortName',
+    });
+    return [for (final e in (j['Items'] as List)) e['Name'] as String];
+  }
+
   Future<List<Item>> seasons(String seriesId) async => _items(await _get(
       '/Shows/$seriesId/Seasons', {'UserId': '$userId', 'Fields': 'Overview'}));
 

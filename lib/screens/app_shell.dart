@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../api/jellyfin_api.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
+import 'list_screen.dart';
 import 'requests_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
@@ -16,6 +18,8 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  final GlobalKey<ScaffoldState> _scaffold = GlobalKey<ScaffoldState>();
+  late final Future<List<Item>> _views = api.views();
   final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), HistoryScreen(), SettingsScreen()];
 
   @override
@@ -26,6 +30,72 @@ class _AppShellState extends State<AppShell> {
       child: Theme(
         data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
         child: _shell(context),
+      ),
+    );
+  }
+
+
+  IconData _icon(String? t) => switch (t) {
+        'movies' => Icons.movie_outlined,
+        'tvshows' => Icons.tv,
+        'boxsets' => Icons.collections_bookmark_outlined,
+        'music' => Icons.music_note,
+        _ => Icons.video_library_outlined,
+      };
+
+  Widget _drawer(BuildContext context) {
+    void go(Widget w) {
+      Navigator.pop(context);
+      Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+    }
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset('assets/logo.png', width: 36, height: 36),
+                ),
+                const SizedBox(width: 12),
+                const Text('PR1ME', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+            ListTile(
+              leading: const Icon(Icons.home_outlined),
+              title: const Text('Home'),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _index = 0);
+                shellTab.value = 0;
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.favorite_border),
+              title: const Text('Favorites'),
+              onTap: () => go(const ListScreen.favorites()),
+            ),
+            const Divider(),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text('Libraries', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            ),
+            FutureBuilder<List<Item>>(
+              future: _views,
+              builder: (_, snap) => Column(children: [
+                for (final v in snap.data ?? const <Item>[])
+                  ListTile(
+                    leading: Icon(_icon(v.collectionType)),
+                    title: Text(v.name),
+                    onTap: () => go(ListScreen(parent: v)),
+                  ),
+              ]),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -78,7 +148,24 @@ class _AppShellState extends State<AppShell> {
     }
 
     return Scaffold(
-      body: SafeArea(bottom: false, child: body),
+      key: _scaffold,
+      drawer: _drawer(context),
+      body: SafeArea(
+        bottom: false,
+        child: Stack(children: [
+          body,
+          if (_index == 0)
+            Positioned(
+              left: 4,
+              top: 4,
+              child: IconButton(
+                icon: const Icon(Icons.menu),
+                style: IconButton.styleFrom(backgroundColor: Colors.black38),
+                onPressed: () => _scaffold.currentState?.openDrawer(),
+              ),
+            ),
+        ]),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) {

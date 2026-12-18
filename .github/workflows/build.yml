@@ -21,6 +21,11 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Use full libmpv (PGS subtitles)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/use-full-mpv.ps1
       - name: Package Windows build
         shell: pwsh
         run: |
@@ -43,6 +48,8 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter pub get
+      - name: Use full libmpv (PGS subtitles)
+        run: python3 scripts/use_full_mpv_android.py
       - run: flutter build apk --release
       - name: Rename APK with tag
         run: |

@@ -170,3 +170,6 @@ ThemeData buildTheme() {
     ),
   );
 }
+
+/// Phones get a slightly denser layout so more fits on screen.
+double phoneScale(BuildContext c) => MediaQuery.sizeOf(c).shortestSide < 600 ? 0.82 : 1.0;

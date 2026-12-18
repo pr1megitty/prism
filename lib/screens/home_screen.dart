@@ -106,7 +106,7 @@ class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
           items: items,
           heading: widget.config.heading,
           autoplaySec: widget.config.autoplay,
-          bannerHeight: widget.config.height,
+          bannerHeight: widget.config.height * phoneScale(context),
         );
       },
     );
@@ -150,7 +150,7 @@ class _ContinueHeroState extends State<_ContinueHero> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 800;
-    final h = wide ? 380.0 : 300.0;
+    final h = (wide ? 380.0 : 300.0) * phoneScale(context);
     return FutureBuilder<Item?>(
       future: _f,
       builder: (context, snap) {

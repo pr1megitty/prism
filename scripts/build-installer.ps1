@@ -7,6 +7,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 
 flutter pub get
 flutter build windows --release
+& "$PSScriptRoot\use-full-mpv.ps1"
 
 # Visual C++ runtime DLLs, so the app also starts on PCs that never installed them
 $release = "build\windows\x64\runner\Release"

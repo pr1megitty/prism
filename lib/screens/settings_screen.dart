@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
@@ -9,6 +7,7 @@ import '../theme.dart';
 import '../theme_sync.dart';
 import 'login_screen.dart';
 import '../seerr/seerr_client.dart';
+import 'advanced_playback_screen.dart';
 import 'hero_settings_screen.dart';
 import 'subtitle_settings_screen.dart';
 import '../seerr/seerr_widgets.dart';
@@ -121,94 +120,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Text('Settings', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
           ),
-          _section('Playback', [
-            SwitchListTile(
-              title: const Text('Hardware decoding'),
-              subtitle: const Text('Use the GPU when the device supports the codec'),
-              value: settings.hardwareDecoding,
-              onChanged: (v) => _changed(() => settings.hardwareDecoding = v),
-            ),
-            ListTile(
-              title: const Text('Network buffer'),
-              subtitle: const Text('More buffer helps on slow or unstable connections'),
-              trailing: _dropdown<int>(settings.bufferMb, _buffers,
-                  (v) => _changed(() => settings.bufferMb = v)),
-            ),
-            SwitchListTile(
-              title: const Text('Skip intro / recap buttons'),
-              subtitle: const Text('Needs markers from a server plugin such as Intro Skipper'),
-              value: settings.skipButtons,
-              onChanged: (v) => _changed(() => settings.skipButtons = v),
-            ),
-            SwitchListTile(
-              title: const Text('Match screen refresh rate to the video'),
-              subtitle: const Text('24 fps film plays on a 24, 48 or 72 Hz screen mode when the screen has one'),
-              value: settings.matchRefresh,
-              onChanged: (v) => _changed(() => settings.matchRefresh = v),
-            ),
-            if (Platform.isAndroid)
-              ListTile(
-                title: const Text('Player engine'),
-                subtitle: const Text(
-                    'Automatic uses ExoPlayer, the same engine as YouTube and Netflix, whenever your phone can play the file. '
-                    'It gives smooth 4K, correct HDR colours and no broken pixels. Files with DTS or TrueHD sound use the other engine. '
-                    'Applies to the next video you start.'),
-                trailing: _dropdown<String>(
-                  settings.androidEngine,
-                  const {
-                    'auto': 'Automatic (recommended)',
-                    'exo': 'ExoPlayer only',
-                    'mpv': 'mpv only',
-                  },
-                  (v) => _changed(() => settings.androidEngine = v),
-                ),
-              ),
-            if (Platform.isAndroid)
-              ListTile(
-                title: const Text('mpv video decoder'),
-                subtitle: const Text(
-                    'Only used when mpv plays the file. If a video shows garbled frames or stutters, try another option.'),
-                trailing: _dropdown<String>(
-                  settings.androidDecoder,
-                  const {
-                    'auto': 'Automatic',
-                    'direct': 'Hardware (direct)',
-                    'copy': 'Hardware (compatible)',
-                    'software': 'Software',
-                  },
-                  (v) => _changed(() => settings.androidDecoder = v),
-                ),
-              ),
-            ListTile(
-              title: const Text('Version to play'),
-              subtitle: const Text(
-                  'When a title has several files (4K and 1080p), Automatic picks the smallest one that still fills this screen'),
-              trailing: _dropdown<String>(
-                settings.versionPref,
-                const {'auto': 'Automatic', 'best': 'Highest quality'},
-                (v) => _changed(() => settings.versionPref = v),
-              ),
-            ),
-          ]),
-          _section('Appearance', [
-            SwitchListTile(
-              title: const Text('Use the server theme'),
-              subtitle: const Text('Copies colours and roundness from the PR1ME Jelly Theme plugin'),
-              value: settings.syncTheme,
-              onChanged: (v) async {
-                _changed(() => settings.syncTheme = v);
-                await themeSync.refresh();
-              },
-            ),
-            ListTile(
-              title: const Text('Text size'),
-              trailing: _dropdown<double>(
-                settings.textScale,
-                {0.9: 'Small', 1.0: 'Normal', 1.15: 'Large', 1.3: 'Extra large'},
-                (v) => _changed(() => settings.setTextScale(v)),
-              ),
-            ),
-          ]),
           _section('Audio and subtitles', [
             ListTile(
               title: const Text('Preferred audio language'),
@@ -236,14 +147,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ]),
-          _section('Advanced', [
+          _section('Playback', [
+            ListTile(
+              title: const Text('Network buffer'),
+              subtitle: const Text('More buffer helps on slow or unstable connections'),
+              trailing: _dropdown<int>(settings.bufferMb, _buffers,
+                  (v) => _changed(() => settings.bufferMb = v)),
+            ),
             SwitchListTile(
-              title: const Text('Show playback diagnostics'),
-              subtitle: const Text('Decoder, buffer and error info on the player (key D)'),
-              value: settings.showDiagnostics,
-              onChanged: (v) => _changed(() => settings.showDiagnostics = v),
+              title: const Text('Skip intro / recap buttons'),
+              subtitle: const Text('Needs markers from a server plugin such as Intro Skipper'),
+              value: settings.skipButtons,
+              onChanged: (v) => _changed(() => settings.skipButtons = v),
             ),
           ]),
+          _section('Appearance', [
+            SwitchListTile(
+              title: const Text('Use the server theme'),
+              subtitle: const Text('Copies colours and roundness from the PR1ME Jelly Theme plugin'),
+              value: settings.syncTheme,
+              onChanged: (v) async {
+                _changed(() => settings.syncTheme = v);
+                await themeSync.refresh();
+              },
+            ),
+            ListTile(
+              title: const Text('Text size'),
+              trailing: _dropdown<double>(
+                settings.textScale,
+                {0.9: 'Small', 1.0: 'Normal', 1.15: 'Large', 1.3: 'Extra large'},
+                (v) => _changed(() => settings.setTextScale(v)),
+              ),
+            ),
+          ]),
+          if (api.isAdmin)
+            _section('Advanced', [
+              ListTile(
+                leading: const Icon(Icons.tune),
+                title: const Text('Advanced playback'),
+                subtitle: const Text('Decoder, player engine, refresh rate, file version'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const AdvancedPlaybackScreen())),
+              ),
+            ]),
           ValueListenableBuilder<int>(
             valueListenable: seerrChanged,
             builder: (context, _, __) => _section('Requests (Seerr)', [
@@ -308,7 +255,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.7'),
+              title: Text('PR1ME 0.12'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
           ]),

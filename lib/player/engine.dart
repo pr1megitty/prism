@@ -128,15 +128,17 @@ class MpvEngine implements PlayEngine {
 
   @override
   Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style}) {
-    return Video(
-      controller: controller,
-      // our own controls only: media_kit would otherwise draw a second interface underneath
-      controls: NoVideoControls,
-      fit: fit,
-      subtitleViewConfiguration: SubtitleViewConfiguration(
-        visible: true,
-        style: style.textStyle(),
-        padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomPadding),
+    return LayoutBuilder(
+      builder: (context, box) => Video(
+        controller: controller,
+        // our own controls only: media_kit would otherwise draw a second interface underneath
+        controls: NoVideoControls,
+        fit: fit,
+        subtitleViewConfiguration: SubtitleViewConfiguration(
+          visible: true,
+          style: style.textStyleFor(box.maxHeight),
+          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(box.maxHeight)),
+        ),
       ),
     );
   }
@@ -580,18 +582,22 @@ class ExoEngine implements PlayEngine {
             ),
             ),
             IgnorePointer(
-              child: ValueListenableBuilder<String>(
-                valueListenable: _cueText,
-                builder: (context, text, _) {
-                  if (text.isEmpty) return const SizedBox.shrink();
-                  return Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomPadding),
-                      child: Text(text, textAlign: TextAlign.center, style: style.textStyle()),
-                    ),
-                  );
-                },
+              child: LayoutBuilder(
+                builder: (context, screen) => ValueListenableBuilder<String>(
+                  valueListenable: _cueText,
+                  builder: (context, text, _) {
+                    if (text.isEmpty) return const SizedBox.shrink();
+                    return Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(screen.maxHeight)),
+                        child: Text(text,
+                            textAlign: TextAlign.center,
+                            style: style.textStyleFor(screen.maxHeight)),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],

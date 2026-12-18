@@ -27,6 +27,8 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
       - name: Build installer
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           choco install innosetup -y --no-progress
           ./scripts/build-installer.ps1 -Version ${{ steps.ver.outputs.version }}

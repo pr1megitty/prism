@@ -46,10 +46,10 @@ Widget _panelTitle(String t) => Padding(
 // ------------------------------------------------------------------ shared list pieces
 
 /// One row of a list: label on the left, optional value and arrow on the right.
-Widget _navRow(String label, String value, VoidCallback onTap) => InkWell(
+Widget _navRow(String label, String value, VoidCallback onTap, {bool dense = false}) => InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 10 : 15),
         child: Row(
           children: [
             Expanded(
@@ -70,10 +70,10 @@ Widget _navRow(String label, String value, VoidCallback onTap) => InkWell(
     );
 
 /// A choice in a list, with a check mark on the left when it is the current one.
-Widget _checkRow(String label, bool selected, VoidCallback? onTap) => InkWell(
+Widget _checkRow(String label, bool selected, VoidCallback? onTap, {bool dense = false}) => InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 9 : 14),
         child: Row(
           children: [
             SizedBox(width: 28, child: selected ? const Icon(Icons.check, size: 20) : null),
@@ -152,8 +152,17 @@ class _TracksPanelState extends State<TracksPanel> {
   late bool _audio = widget.startOnAudio;
   String _page = 'main'; // main | timing | appearance
   String? _selA, _selS;
+  bool _search = false;
+  String _q = '';
+  final _listSc = ScrollController();
   late SubStyle _style = widget.style;
   late double _sd = widget.subDelay, _ad = widget.audioDelay;
+
+  @override
+  void dispose() {
+    _listSc.dispose();
+    super.dispose();
+  }
 
   String _fallback(String? title, String? lang, String id) {
     final parts = [
@@ -356,42 +365,76 @@ class _TracksPanelState extends State<TracksPanel> {
   }
 
   Widget _mainPage() {
-    final entries = _entries();
+    var entries = _entries();
+    if (_q.isNotEmpty) {
+      entries = entries.where((e) => e.label.toLowerCase().contains(_q.toLowerCase())).toList();
+    }
     final curId = _audio
         ? (_selA ?? widget.currentAudioId)
         : (_selS ?? widget.currentSubtitleId);
+    final listH = (MediaQuery.of(context).size.height * 0.30).clamp(150.0, 300.0);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-          child: Seg<bool>(
-            value: _audio,
-            options: const [(false, Text('Subtitles')), (true, Text('Audio'))],
-            onChanged: (v) => setState(() => _audio = v),
-          ),
-        ),
-        Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 4),
+          child: Row(
             children: [
-              if (entries.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
+              Expanded(
+                child: Seg<bool>(
+                  value: _audio,
+                  options: const [(false, Text('Subtitles')), (true, Text('Audio'))],
+                  onChanged: (v) => setState(() => _audio = v),
                 ),
-              for (final e in entries)
-                _checkRow(e.label, e.id == curId, e.pick),
-              _divider(),
-              _navRow('Adjust timing', _delayText, () => setState(() => _page = 'timing')),
-              if (!_audio)
-                _navRow('Appearance', '$_sizeName · ${_style.position == 'higher' ? 'Higher' : 'Bottom'}',
-                    () => setState(() => _page = 'appearance')),
-              const SizedBox(height: 6),
+              ),
+              IconButton(
+                icon: Icon(_search ? Icons.close : Icons.search, size: 22),
+                onPressed: () => setState(() {
+                  _search = !_search;
+                  _q = '';
+                }),
+              ),
             ],
           ),
         ),
+        if (_search)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+            child: TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Search',
+                isDense: true,
+                prefixIcon: Icon(Icons.search, size: 18),
+              ),
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: listH),
+          child: Scrollbar(
+            controller: _listSc,
+            child: ListView(
+              controller: _listSc,
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              children: [
+                if (entries.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
+                  ),
+                for (final e in entries) _checkRow(e.label, e.id == curId, e.pick, dense: true),
+              ],
+            ),
+          ),
+        ),
+        _divider(),
+        _navRow('Adjust timing', _delayText, () => setState(() => _page = 'timing'), dense: true),
+        if (!_audio)
+          _navRow('Appearance', '$_sizeName · ${_style.position == 'higher' ? 'Higher' : 'Bottom'}',
+              () => setState(() => _page = 'appearance'), dense: true),
+        const SizedBox(height: 4),
       ],
     );
   }
@@ -399,7 +442,7 @@ class _TracksPanelState extends State<TracksPanel> {
   @override
   Widget build(BuildContext context) {
     return PanelShell(
-      width: 410,
+      width: 380,
       child: _page == 'timing'
           ? _timingPage()
           : _page == 'appearance' && !_audio
@@ -538,17 +581,19 @@ class _SettingsPanelState extends State<SettingsPanel> {
           if (multi && cur != null)
             _navRow('Version', _versionLabel(cur), () => setState(() => _page = 'version')),
           _navRow('Quality', 'Direct Play', () => setState(() => _page = 'quality')),
-          _divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 12, 8),
-            child: Row(
-              children: [
-                const Expanded(
-                    child: Text('Diagnostics', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-                Switch(value: widget.diag, onChanged: widget.onDiag),
-              ],
+          if (api.isAdmin) ...[
+            _divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 12, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                      child: Text('Diagnostics', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                  Switch(value: widget.diag, onChanged: widget.onDiag),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
