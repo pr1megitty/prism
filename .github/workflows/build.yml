@@ -19,6 +19,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          # pinned: the Flutter engine decides how ExoPlayer's SurfaceView is composited
+          flutter-version: '3.50.2'
       - run: flutter pub get
       - run: flutter build windows --release
       - name: Use full libmpv (PGS subtitles)
@@ -47,6 +49,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          # pinned: the Flutter engine decides how ExoPlayer's SurfaceView is composited
+          flutter-version: '3.50.2'
       - run: flutter pub get
       - name: Use full libmpv (PGS subtitles)
         run: python3 scripts/use_full_mpv_android.py
@@ -60,10 +64,35 @@ jobs:
           name: android-release
           path: PR1ME-*.apk
 
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install unzip for Flutter setup
+        shell: pwsh
+        run: choco install unzip -y
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.2'
+      - name: Build installer
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          choco install innosetup -y --no-progress
+          ./scripts/build-installer.ps1 -Version $v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/PR1ME-Setup-*.exe
+
   publish-release:
-    needs: [build-windows, build-android]
+    needs: [build-windows, build-android, build-installer]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release_assets
@@ -72,4 +101,8 @@ jobs:
           files: |
             release_assets/**/*.zip
             release_assets/**/*.apk
+            release_assets/**/*.exe
+          # A draft until someone has played it on a real phone and PC; publish it by hand.
+          draft: true
+          body_path: ${{ github.workspace }}/RELEASE_NOTES.md
           generate_release_notes: true

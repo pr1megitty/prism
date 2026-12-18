@@ -32,6 +32,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- ExoPlayer draws on a SurfaceView, which plain Hybrid Composition handles by running
+             Flutter's raster work on the UI thread and copying every Flutter frame through an
+             ImageReader stacked over the video. HCPP composites with SurfaceControl instead.
+             Android 14+ with Vulkan only; Flutter falls back to Hybrid Composition elsewhere. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableHcpp"
+            android:value="true" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

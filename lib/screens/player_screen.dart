@@ -554,6 +554,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return _TrackPlan(audio, sub, subOff);
   }
 
+  /// media_kit sets phone-grade rendering for every platform: bilinear scaling and no dithering.
+  /// On a PC that cuts 10-bit video to the 8-bit output with no dither, which shows as banding
+  /// and blocky gradients that crawl during fast motion (dark anime skies, action scenes).
+  /// These are cheap on any desktop GPU and close to what a stock mpv setup renders.
+  static const _desktopMpv = {
+    'dither-depth': 'auto',
+    'dither': 'fruit',
+    'scale': 'spline36',
+    'cscale': 'spline36',
+    'dscale': 'mitchell',
+    'correct-downscaling': 'yes',
+    'linear-downscaling': 'yes',
+    'sigmoid-upscaling': 'yes',
+    'hdr-compute-peak': 'auto',
+  };
+
   /// Decoder and language options handed to mpv before the file opens.
   /// mpv numbers tracks of each kind from 1, in the same order the server lists them.
   Future<void> _applyMpvSettings(Item f, _TrackPlan plan) async {
@@ -566,6 +582,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       final hw = _androidHwdec(f) ?? _defaultHwdec;
       if (hw != null && hw.isNotEmpty) await _prop(p, 'hwdec', hw);
+    } else {
+      for (final e in _desktopMpv.entries) {
+        await _prop(p, e.key, e.value);
+      }
+      // auto-safe: only decoders mpv vouches for (D3D11VA first). Plain "auto" may pick ones
+      // that corrupt frames in fast motion on some drivers.
+      await _prop(p, 'hwdec', settings.hardwareDecoding ? 'auto-safe' : 'no');
     }
     if (settings.audioLang.isNotEmpty) await _prop(p, 'alang', settings.audioLang);
     if (settings.subLang.isNotEmpty && settings.subLang != 'off') {
@@ -1088,22 +1111,31 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     ].where((e) => e.isNotEmpty).join(' · ');
   }
 
+  /// Phones (and small windows): tighter controls so the picture keeps more of the screen.
+  bool get _compact => MediaQuery.sizeOf(context).shortestSide < 600;
+
   Widget _pillBtn(Widget icon, String tip, VoidCallback onTap, {bool active = false}) {
+    final c = _compact;
     return IconButton(
       tooltip: tip,
       onPressed: onTap,
       icon: icon,
+      iconSize: c ? 21 : 24,
+      // 40 dp still clears the minimum comfortable touch size; 46 on tablets and PCs
+      padding: EdgeInsets.all(c ? 6 : 8),
       style: IconButton.styleFrom(
         backgroundColor: active ? Colors.white24 : Colors.transparent,
         foregroundColor: Colors.white,
-        minimumSize: const Size(46, 46),
+        minimumSize: Size.square(c ? 40 : 46),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
   }
 
   Widget _topBar() {
+    final c = _compact;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 18, 20, 0),
+      padding: c ? const EdgeInsets.fromLTRB(14, 6, 8, 0) : const EdgeInsets.fromLTRB(28, 18, 20, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1114,21 +1146,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 Text(_title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 24,
+                    style: TextStyle(
+                        fontSize: c ? 18 : 24,
                         fontWeight: FontWeight.w700,
-                        shadows: [Shadow(color: Colors.black54, blurRadius: 8)])),
-                const SizedBox(height: 4),
+                        shadows: const [Shadow(color: Colors.black54, blurRadius: 8)])),
+                SizedBox(height: c ? 1 : 4),
                 Text(_subline,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, color: Colors.white70)),
+                    style: TextStyle(fontSize: c ? 12.5 : 14, color: Colors.white70)),
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: c ? 8 : 12),
           Container(
-            padding: const EdgeInsets.all(3),
+            padding: EdgeInsets.all(c ? 2 : 3),
             decoration: BoxDecoration(
               color: const Color(0xB3202228),
               borderRadius: BorderRadius.circular(30),
@@ -1140,29 +1172,31 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 if (_episodes.length > 1)
                   _pillBtn(const _StackIcon(), 'Episodes', () => _togglePanel('episodes'),
                       active: _panel == 'episodes'),
-                _pillBtn(const Icon(Icons.subtitles_outlined, size: 24), 'Subtitles and audio',
+                _pillBtn(const Icon(Icons.subtitles_outlined), 'Subtitles and audio',
                     () => _togglePanel('tracks'),
                     active: _panel == 'tracks'),
-                _pillBtn(const Icon(Icons.tune, size: 24), 'Playback', () => _togglePanel('settings'),
+                _pillBtn(const Icon(Icons.tune), 'Playback', () => _togglePanel('settings'),
                     active: _panel == 'settings'),
-                _pillBtn(const Icon(Icons.desktop_windows_outlined, size: 24),
+                _pillBtn(const Icon(Icons.desktop_windows_outlined),
                     'Cast to a TV or device', () => _togglePanel('cast'),
                     active: _panel == 'cast' || _cast.active),
                 if (_desktop)
-                  _pillBtn(Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, size: 24),
+                  _pillBtn(Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
                       'Fullscreen (F)', () => _setFullscreen(!_fullscreen)),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: c ? 6 : 10),
           IconButton(
             tooltip: 'Close',
             onPressed: _leave,
             icon: const Icon(Icons.close),
+            iconSize: c ? 22 : 24,
             style: IconButton.styleFrom(
               backgroundColor: const Color(0xB3202228),
               foregroundColor: Colors.white,
-              minimumSize: const Size(52, 52),
+              minimumSize: Size.square(c ? 44 : 52),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
         ],
@@ -1171,22 +1205,23 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Widget _centerControls() {
+    final c = _compact;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         IconButton(
-            iconSize: 38,
+            iconSize: c ? 32 : 38,
             icon: const Icon(Icons.replay_10),
             onPressed: () => _seekBy(-10)),
-        const SizedBox(width: 26),
+        SizedBox(width: c ? 18 : 26),
         IconButton.filled(
-          iconSize: 48,
+          iconSize: c ? 40 : 48,
           icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
           onPressed: () => _eng?.playOrPause(),
         ),
-        const SizedBox(width: 26),
+        SizedBox(width: c ? 18 : 26),
         IconButton(
-            iconSize: 38,
+            iconSize: c ? 32 : 38,
             icon: const Icon(Icons.forward_10),
             onPressed: () => _seekBy(10)),
       ],
@@ -1194,8 +1229,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Widget _bottomBar() {
+    final c = _compact;
+    final timeW = c ? 52.0 : 64.0;
+    final timeStyle = TextStyle(color: Colors.white70, fontSize: c ? 12.5 : null);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
+      padding: c ? const EdgeInsets.fromLTRB(12, 0, 12, 4) : const EdgeInsets.fromLTRB(28, 0, 28, 14),
       child: AnimatedBuilder(
         animation: Listenable.merge([_posN, _durN, _bufN]),
         builder: (context, _) {
@@ -1203,9 +1241,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           final rem = d > p ? d - p : Duration.zero;
           return Row(
             children: [
-              SizedBox(
-                  width: 64,
-                  child: Text(fmt(p), style: const TextStyle(color: Colors.white70))),
+              SizedBox(width: timeW, child: Text(fmt(p), style: timeStyle)),
               Expanded(
                 child: SeekBar(
                   position: p,
@@ -1225,10 +1261,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 ),
               ),
               SizedBox(
-                  width: 64,
-                  child: Text('-${fmt(rem)}',
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(color: Colors.white70))),
+                  width: timeW,
+                  child: Text('-${fmt(rem)}', textAlign: TextAlign.right, style: timeStyle)),
             ],
           );
         },
@@ -1351,6 +1385,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final width = MediaQuery.of(context).size.width;
     final style = settings.subStyle;
     final panel = _panelWidget();
+    final compact = _compact;
+    final panelTop = compact ? 54.0 : 84.0; // just under the top bar
 
     return PopScope(
       canPop: false,
@@ -1407,7 +1443,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             },
             child: Listener(
               onPointerSignal: _wheel,
-              child: GestureDetector(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+              GestureDetector(
                 // catch touches anywhere, even where nothing else is drawn (controls hidden)
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleControls,
@@ -1502,7 +1541,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       ),
                     Positioned(
                       right: 0,
-                      bottom: showControls ? 92 : 28,
+                      bottom: showControls ? (compact ? 64 : 92) : (compact ? 16 : 28),
                       child: SafeArea(
                         child: ValueListenableBuilder<Segment?>(
                           valueListenable: _segN,
@@ -1543,29 +1582,33 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         );
                       },
                     ),
-                    if (panel != null)
-                      Align(
-                        alignment: Alignment.topRight,
-                        child: SafeArea(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 84, 20, 16),
-                            // swallow taps so touching the panel doesn't hide the controls
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {},
-                              child: panel,
-                            ),
-                          ),
-                        ),
-                      ),
                     if (showDiag)
                       Positioned(
-                        top: 84,
-                        left: 28,
+                        top: compact ? 60 : 84,
+                        left: compact ? 12 : 28,
                         child: _diagBox(),
                       ),
                   ],
                 ),
+              ),
+              // The panel sits beside the video gesture layer, not inside it: its swipes and taps
+              // never reach the volume/brightness swipe, double-tap seek or hold-for-2x.
+              if (panel != null)
+                Align(
+                  alignment: Alignment.topRight,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(8, panelTop, compact ? 8 : 20, compact ? 8 : 16),
+                      child: GestureDetector(
+                        // a touch between the panel's rows must not fall through to the video
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: panel,
+                      ),
+                    ),
+                  ),
+                ),
+                ],
               ),
             ),
           ),

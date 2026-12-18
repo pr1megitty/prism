@@ -5,7 +5,9 @@ try {
   $release = "build\windows\x64\runner\Release"
   $h = @{ "User-Agent" = "prism-ci" }
   if ($env:GITHUB_TOKEN) { $h["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
-  $rel = Invoke-RestMethod -Headers $h "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+  # Pinned: "latest" is a nightly, so every build could ship a different mpv. Bump on purpose.
+  $tag = if ($env:MPV_WIN_TAG) { $env:MPV_WIN_TAG } else { "20261210" }
+  $rel = Invoke-RestMethod -Headers $h "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/tags/$tag"
   $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } | Select-Object -First 1
   if (-not $asset) { throw "no mpv-dev x86_64 asset in release $($rel.tag_name)" }
   $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }

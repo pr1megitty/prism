@@ -19,9 +19,10 @@ class PanelShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxH = math.max(240.0, MediaQuery.of(context).size.height - 200);
+    // Height comes from the space the player leaves below its top bar. A fixed cap used to cut
+    // pages off on landscape phones, where they could then neither fit nor scroll.
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxH, maxWidth: width),
+      constraints: BoxConstraints(maxWidth: width),
       child: SizedBox(
         width: width,
         child: Material(
@@ -49,7 +50,7 @@ Widget _panelTitle(String t) => Padding(
 Widget _navRow(String label, String value, VoidCallback onTap, {bool dense = false}) => InkWell(
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 10 : 15),
+        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 10 : 12),
         child: Row(
           children: [
             Expanded(
@@ -73,7 +74,7 @@ Widget _navRow(String label, String value, VoidCallback onTap, {bool dense = fal
 Widget _checkRow(String label, bool selected, VoidCallback? onTap, {bool dense = false}) => InkWell(
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 9 : 14),
+        padding: EdgeInsets.symmetric(horizontal: 20, vertical: dense ? 9 : 11),
         child: Row(
           children: [
             SizedBox(width: 28, child: selected ? const Icon(Icons.check, size: 20) : null),
@@ -88,6 +89,9 @@ Widget _checkRow(String label, bool selected, VoidCallback? onTap, {bool dense =
         ),
       ),
     );
+
+/// A panel page that scrolls when the screen is too short to show all of it.
+Widget _scroll(Widget page) => SingleChildScrollView(child: page);
 
 Widget _divider() => const Divider(height: 14, indent: 20, endIndent: 20, color: Colors.white12);
 
@@ -277,7 +281,7 @@ class _TracksPanelState extends State<TracksPanel> {
 
   Widget _timingPage() {
     final d = _audio ? _ad : _sd;
-    return Column(
+    return _scroll(Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _pageHeader(_audio ? 'Audio timing' : 'Subtitle timing', () => setState(() => _page = 'main')),
@@ -316,11 +320,11 @@ class _TracksPanelState extends State<TracksPanel> {
         TextButton(onPressed: d == 0 ? null : () => _setDelay(0), child: const Text('Reset')),
         const SizedBox(height: 10),
       ],
-    );
+    ));
   }
 
   Widget _appearancePage() {
-    return Column(
+    return _scroll(Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _pageHeader('Appearance', () => setState(() => _page = 'main')),
@@ -361,7 +365,7 @@ class _TracksPanelState extends State<TracksPanel> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _mainPage() {
@@ -372,8 +376,8 @@ class _TracksPanelState extends State<TracksPanel> {
     final curId = _audio
         ? (_selA ?? widget.currentAudioId)
         : (_selS ?? widget.currentSubtitleId);
-    final listH = (MediaQuery.of(context).size.height * 0.30).clamp(150.0, 300.0);
-    return Column(
+    final listH = (MediaQuery.of(context).size.height * 0.30).clamp(120.0, 300.0);
+    return _scroll(Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
@@ -436,7 +440,7 @@ class _TracksPanelState extends State<TracksPanel> {
               () => setState(() => _page = 'appearance'), dense: true),
         const SizedBox(height: 4),
       ],
-    );
+    ));
   }
 
   @override
@@ -527,7 +531,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
   }
 
   Widget _qualityPage() {
-    return Column(
+    return _scroll(Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _pageHeader('Quality', _back),
@@ -557,7 +561,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _mainPage() {

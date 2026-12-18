@@ -50,8 +50,13 @@ class _AppShellState extends State<AppShell> {
     }
 
     return Drawer(
+      // only as wide as its labels need: the default 304 dp left a dead band on phones
+      width: MediaQuery.sizeOf(context).shortestSide < 600 ? 232 : 280,
       child: SafeArea(
-        child: ListView(
+        child: ListTileTheme.merge(
+          visualDensity: VisualDensity.compact,
+          minLeadingWidth: 24,
+          child: ListView(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -89,12 +94,13 @@ class _AppShellState extends State<AppShell> {
                 for (final v in snap.data ?? const <Item>[])
                   ListTile(
                     leading: Icon(_icon(v.collectionType)),
-                    title: Text(v.name),
+                    title: Text(v.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () => go(ListScreen(parent: v)),
                   ),
               ]),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -156,11 +162,19 @@ class _AppShellState extends State<AppShell> {
           body,
           if (_index == 0)
             Positioned(
-              left: 4,
-              top: 4,
+              left: 2,
+              top: 2,
+              // 32 dp visible disc tucked in the corner; the touch area stays 48 dp (padded)
               child: IconButton(
-                icon: const Icon(Icons.menu),
-                style: IconButton.styleFrom(backgroundColor: Colors.black38),
+                tooltip: 'Menu',
+                icon: const Icon(Icons.menu, size: 20),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black38,
+                  fixedSize: const Size.square(32),
+                  minimumSize: const Size.square(32),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
                 onPressed: () => _scaffold.currentState?.openDrawer(),
               ),
             ),

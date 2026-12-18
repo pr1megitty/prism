@@ -569,13 +569,17 @@ class ExoEngine implements PlayEngine {
                   h = w / ar;
                 }
                 // sized directly (no scaling transform), as platform views need
+                final view = SizedBox(width: w, height: h, child: vp.VideoPlayer(c));
+                // Fit: the picture already lies inside the screen, so no clip layer over the
+                // native surface. Fill: crop what spills over.
+                if (!cover) return Center(child: view);
                 return ClipRect(
                   child: OverflowBox(
                     minWidth: w,
                     maxWidth: w,
                     minHeight: h,
                     maxHeight: h,
-                    child: SizedBox(width: w, height: h, child: vp.VideoPlayer(c)),
+                    child: view,
                   ),
                 );
               },

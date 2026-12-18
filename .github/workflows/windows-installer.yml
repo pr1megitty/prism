@@ -1,9 +1,8 @@
 name: Windows installer
 
+# Manual builds only. Tagged releases get their installer from build.yml.
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: write
@@ -19,6 +18,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
       - name: Version
         id: ver
         shell: pwsh
@@ -36,8 +36,3 @@ jobs:
         with:
           name: PR1ME-Setup
           path: dist/PR1ME-Setup-*.exe
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/PR1ME-Setup-*.exe

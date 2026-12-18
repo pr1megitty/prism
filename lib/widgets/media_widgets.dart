@@ -45,12 +45,14 @@ class PosterCard extends StatefulWidget {
   final double width;
   final VoidCallback? onLongPress;
   final bool showType; // show "2002 · Movie" under the title
+  final bool forceWide; // 16:9 even for a movie (its backdrop), so a mixed row stays one height
   const PosterCard({
     super.key,
     required this.item,
     this.width = 130,
     this.onLongPress,
     this.showType = false,
+    this.forceWide = false,
   });
 
   @override
@@ -63,7 +65,10 @@ class _PosterCardState extends State<PosterCard> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final w = item.isWide ? widget.width * 1.75 : widget.width;
+    final wide = item.isWide || widget.forceWide;
+    final w = wide ? widget.width * 1.75 : widget.width;
+    // a movie shown wide uses its backdrop when it has one, not a cropped poster
+    final backdrop = !item.isWide && wide ? item.backdropOwnerId : null;
     return SizedBox(
       width: w,
       child: MouseRegion(
@@ -82,7 +87,7 @@ class _PosterCardState extends State<PosterCard> {
                 scale: _hover ? 1.04 : 1.0,
                 duration: const Duration(milliseconds: 150),
                 child: AspectRatio(
-                  aspectRatio: item.isWide ? 16 / 9 : 2 / 3,
+                  aspectRatio: wide ? 16 / 9 : 2 / 3,
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(kRadius * 0.75),
@@ -96,9 +101,11 @@ class _PosterCardState extends State<PosterCard> {
                         fit: StackFit.expand,
                         children: [
                           Container(color: kSurface),
-                          if (item.hasPrimary)
+                          if (backdrop != null || item.hasPrimary)
                             Image.network(
-                              api.imageUrl(item.id),
+                              backdrop != null
+                                  ? api.imageUrl(backdrop, type: 'Backdrop', h: 300)
+                                  : api.imageUrl(item.id),
                               fit: BoxFit.cover,
                               gaplessPlayback: true,
                               errorBuilder: (_, __, ___) => const SizedBox(),
@@ -252,6 +259,14 @@ class _ItemRowState extends State<ItemRow> {
         ),
       );
 
+  /// Exactly what a card needs: picture, gap, title and one line under it, list padding.
+  double _rowHeight(bool wide) {
+    final cw = 130 * phoneScale(context);
+    final ts = MediaQuery.textScalerOf(context);
+    final pic = wide ? cw * 1.75 * 9 / 16 : cw * 1.5;
+    return pic + 8 + (ts.scale(13) + ts.scale(12)) * 1.4 + 16;
+  }
+
   Widget _skeleton() {
     final k = phoneScale(context);
     final h = (widget.wide ? 190.0 : 270.0) * k;
@@ -292,7 +307,7 @@ class _ItemRowState extends State<ItemRow> {
         if (snap.connectionState != ConnectionState.done) return _skeleton();
         final items = snap.data;
         if (items == null || items.isEmpty) return const SizedBox.shrink();
-        final allWide = items.every((i) => i.isWide);
+        final allWide = widget.wide || items.every((i) => i.isWide);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -301,7 +316,7 @@ class _ItemRowState extends State<ItemRow> {
               onEnter: (_) => setState(() => _hover = true),
               onExit: (_) => setState(() => _hover = false),
               child: SizedBox(
-                height: (allWide ? 190 : 270) * phoneScale(context),
+                height: _rowHeight(allWide),
                 child: Stack(
                   children: [
                     ListView.separated(
@@ -312,6 +327,7 @@ class _ItemRowState extends State<ItemRow> {
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
                       itemBuilder: (_, i) => PosterCard(
                         item: items[i],
+                        forceWide: widget.wide,
                         width: 130 * phoneScale(context),
                         onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
                       ),
