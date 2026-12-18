@@ -70,8 +70,9 @@ class SubStyle {
   /// Space between the subtitle and the bottom edge of the screen.
   double get bottomPadding => position == 'higher' ? 120 : 48;
 
-  /// Text sized in proportion to the picture so phones are not flooded and TVs stay readable.
-  TextStyle textStyleFor(double h) => textStyle(base: (h * 0.040).clamp(12.0, 46.0));
+  /// Text sized in proportion to the screen height, like streaming apps: a landscape phone
+  /// (~360 dp) gets ~20 dp at Normal and ~26 dp at Large; big screens stop at 48.
+  TextStyle textStyleFor(double h) => textStyle(base: (h * 0.055).clamp(16.0, 48.0));
 
   /// Gap under the subtitle, proportional to the picture height.
   double bottomFor(double h) => h * (position == 'higher' ? 0.15 : 0.028);

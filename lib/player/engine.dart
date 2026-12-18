@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:video_player/video_player.dart' as vp;
+import 'package:flutter/services.dart';
 
 import '../subtitles/sub_style.dart';
 
@@ -50,7 +50,8 @@ abstract class PlayEngine {
   Future<void> setSubtitleTrack(SubtitleTrack t);
   Future<void> dispose();
 
-  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style});
+  /// [lift] raises the subtitles, so they sit above the seek bar while the controls show.
+  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0});
 }
 
 // ---------------------------------------------------------------------------- mpv
@@ -127,7 +128,7 @@ class MpvEngine implements PlayEngine {
   Future<void> dispose() => player.dispose();
 
   @override
-  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style}) {
+  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0}) {
     return LayoutBuilder(
       builder: (context, box) => Video(
         controller: controller,
@@ -136,8 +137,11 @@ class MpvEngine implements PlayEngine {
         fit: fit,
         subtitleViewConfiguration: SubtitleViewConfiguration(
           visible: true,
+          // media_kit otherwise shrinks text by sqrt(area / 1920x1080), about 0.37 on a phone,
+          // on top of our own sizing: "Large" came out around 7 dp
+          textScaler: TextScaler.noScaling,
           style: style.textStyleFor(box.maxHeight),
-          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(box.maxHeight)),
+          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(box.maxHeight) + lift),
         ),
       ),
     );
@@ -234,15 +238,28 @@ String cueAt(List<Cue> cues, Duration t, Duration delay) {
 
 // ---------------------------------------------------------------------------- ExoPlayer
 
-class _ViewNotifier extends ChangeNotifier {
-  void ping() => notifyListeners();
-}
-
+/// Android's ExoPlayer (Media3), run natively by MainActivity/NativePlayer.kt. The video is a
+/// SurfaceView *behind* the Flutter UI, the way a native player app works: this widget only
+/// leaves a transparent hole for it and draws the subtitles. Unsupported sound formats (EAC3,
+/// AC3, DTS, TrueHD) are decoded by the FFmpeg audio extension, so the video stays in hardware.
 class ExoEngine implements PlayEngine {
-  ExoEngine();
+  ExoEngine() {
+    _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (e) => _error.add('$e'));
+  }
 
-  vp.VideoPlayerController? _c;
-  Timer? _tick;
+  static const _ch = MethodChannel('prism/exo');
+
+  /// Video MIME types the phone decodes in hardware, asked once.
+  static Future<Set<String>> hardwareVideo() async {
+    try {
+      return ((await _ch.invokeMethod<List>('hardwareVideo')) ?? const []).cast<String>().toSet();
+    } catch (_) {
+      return const {};
+    }
+  }
+  static const _events = EventChannel('prism/exo/events');
+
+  StreamSubscription? _sub;
   bool _disposed = false;
 
   final _position = StreamController<Duration>.broadcast();
@@ -258,19 +275,25 @@ class ExoEngine implements PlayEngine {
   final _log = StreamController<String>.broadcast();
 
   // last values sent, so listeners only hear about changes
-  bool _lastPlaying = false, _lastBuffering = false, _lastCompleted = false;
+  bool _lastPlaying = false, _lastBuffering = false, _lastCompleted = false, _ready = false;
   Duration _lastDuration = Duration.zero, _lastBuffer = Duration.zero;
-  int _lastW = 0, _lastH = 0;
-  String? _lastError;
 
-  final _ViewNotifier _view = _ViewNotifier();
+  /// Black until the first frame is on screen, then a transparent hole over the video.
+  final ValueNotifier<bool> _shown = ValueNotifier(false);
   final ValueNotifier<String> _cueText = ValueNotifier('');
   List<Cue>? _cues;
   Duration _subDelay = Duration.zero;
   Duration _lastPos = Duration.zero;
+  bool? _cover;
+  Completer<void>? _opening; // done when the file is probed and its tracks are known
 
   String _audioSel = '0';
   String _subSel = 'no';
+
+  /// For the diagnostics: decoders in use and frames the renderer had to drop.
+  String videoDecoder = '', audioDecoder = '';
+  int dropped = 0;
+  int _w = 0, _h = 0;
 
   /// Fills a subtitle track (position among the file's embedded text subtitles), or clears
   /// it when null. Set by the player screen, which knows where to download from.
@@ -302,7 +325,7 @@ class ExoEngine implements PlayEngine {
   Stream<String> get log => _log.stream;
 
   @override
-  Duration get durationNow => _c?.value.duration ?? Duration.zero;
+  Duration get durationNow => _lastDuration;
   @override
   String get audioId => _audioSel;
   @override
@@ -310,8 +333,58 @@ class ExoEngine implements PlayEngine {
   @override
   dynamic get mpv => null;
 
+  String get stats =>
+      'video=${_w}x$_h decoder=${videoDecoder.isEmpty ? '?' : videoDecoder} '
+      'audio=${audioDecoder.isEmpty ? '?' : audioDecoder} dropped=$dropped';
+
   void note(String m) {
     if (!_disposed) _log.add(m);
+  }
+
+  Duration _ms(Object? v) => Duration(milliseconds: (v as num?)?.toInt() ?? 0);
+
+  void _onEvent(dynamic raw) {
+    if (_disposed || raw is! Map) return;
+    switch (raw['t']) {
+      case 'pos':
+        _lastPos = _ms(raw['pos']);
+        _position.add(_lastPos);
+        _refreshCue();
+        final buf = _ms(raw['buf']);
+        if (buf != _lastBuffer) _buffer.add(_lastBuffer = buf);
+        _setDuration(_ms(raw['dur']));
+        dropped = (raw['dropped'] as num?)?.toInt() ?? dropped;
+      case 'state':
+        final p = raw['playing'] == true, b = raw['buffering'] == true, c = raw['completed'] == true;
+        _ready = raw['ready'] == true || _ready;
+        if (_ready && !(_opening?.isCompleted ?? true)) _opening!.complete();
+        if (p != _lastPlaying) _playing.add(_lastPlaying = p);
+        if (b != _lastBuffering) _buffering.add(_lastBuffering = b);
+        if (c != _lastCompleted) _completed.add(_lastCompleted = c);
+        _setDuration(_ms(raw['dur']));
+      case 'size':
+        _w = (raw['w'] as num).toInt();
+        _h = (raw['h'] as num).toInt();
+        _width.add(_w);
+        _height.add(_h);
+      case 'firstFrame':
+        _shown.value = true;
+      case 'decoder':
+        videoDecoder = '${raw['video'] ?? ''}';
+        audioDecoder = '${raw['audio'] ?? ''}';
+        note('decoders: video=$videoDecoder audio=$audioDecoder');
+      case 'error':
+        final o = _opening;
+        if (o != null && !o.isCompleted) {
+          o.completeError(Exception('${raw['msg']}')); // open() throws: the screen falls back to mpv
+        } else {
+          _error.add('${raw['msg']}');
+        }
+    }
+  }
+
+  void _setDuration(Duration d) {
+    if (d > Duration.zero && d != _lastDuration) _duration.add(_lastDuration = d);
   }
 
   /// Tells the track menu what the file contains (names come from the server's stream list).
@@ -340,173 +413,72 @@ class ExoEngine implements PlayEngine {
 
   @override
   Future<void> open(String url, {Map<String, String> headers = const {}}) async {
-    _tick?.cancel();
-    final old = _c;
-    _c = null;
-    old?.removeListener(_onValue);
-    _resetLast();
-    _view.ping();
-    await old?.dispose();
-
-    final c = vp.VideoPlayerController.networkUrl(
-      Uri.parse(url),
-      httpHeaders: headers,
-      // a real SurfaceView: frames go from the decoder to the screen untouched, and
-      // Android itself tone-maps HDR. This is what makes the picture match other apps.
-      viewType: vp.VideoViewType.platformView,
-      videoPlayerOptions: vp.VideoPlayerOptions(mixWithOthers: false, allowBackgroundPlayback: false),
-    );
-    _c = c;
-    c.addListener(_onValue);
-    await c.initialize();
-    if (_disposed) return;
-    _view.ping();
-    _tick = Timer.periodic(const Duration(milliseconds: 200), (_) => _pump());
-    await _readAudioSelection();
-    note('ExoPlayer ready ${c.value.size.width.toInt()}x${c.value.size.height.toInt()}');
-  }
-
-  void _resetLast() {
-    _lastPlaying = false;
-    _lastBuffering = false;
-    _lastCompleted = false;
-    _lastDuration = Duration.zero;
-    _lastBuffer = Duration.zero;
-    _lastW = 0;
-    _lastH = 0;
-    _lastError = null;
-    _lastPos = Duration.zero;
+    _lastPlaying = _lastBuffering = _lastCompleted = _ready = false;
+    _lastDuration = _lastBuffer = _lastPos = Duration.zero;
     _cues = null;
     _cueText.value = '';
+    _shown.value = false;
     _subSel = 'no';
     _audioSel = '0';
+    dropped = 0;
+    _cover = null;
+    final o = _opening = Completer<void>();
+    await _ch.invokeMethod('open', {'url': url, 'headers': headers});
+    await o.future.timeout(const Duration(seconds: 30));
+    await _readAudioSelection();
+    note('ExoPlayer ready');
   }
+
+  Future<List<Map>> _audioList() async =>
+      ((await _ch.invokeMethod<List>('audioTracks')) ?? const []).cast<Map>();
 
   Future<void> _readAudioSelection() async {
     try {
-      final c = _c;
-      if (c == null || !c.isAudioTrackSupportAvailable()) return;
-      final list = await c.getAudioTracks();
+      final list = await _audioList();
       for (var i = 0; i < list.length; i++) {
-        if (list[i].isSelected) _audioSel = '$i';
+        if (list[i]['selected'] == true) _audioSel = '$i';
       }
     } catch (_) {}
   }
 
-  /// How many sound tracks ExoPlayer could use, and whether one is playing. A file whose sound
-  /// ExoPlayer has no decoder for shows up as "none selected".
+  /// How many sound tracks ExoPlayer can use, and whether one is playing. A track with no
+  /// decoder, not even FFmpeg, shows up as "none selected".
   Future<({int count, bool selected})> audioInfo() async {
     try {
-      final c = _c;
-      if (c == null || !c.isAudioTrackSupportAvailable()) return (count: 0, selected: true);
-      final list = await c.getAudioTracks();
-      return (count: list.length, selected: list.any((t) => t.isSelected));
+      final list = await _audioList();
+      return (count: list.length, selected: list.any((t) => t['selected'] == true));
     } catch (_) {
       return (count: 0, selected: true); // can't tell: assume fine
     }
   }
 
-  void _onValue() {
-    if (_disposed) return;
-    final v = _c?.value;
-    if (v == null) return;
-    if (v.isPlaying != _lastPlaying) {
-      _lastPlaying = v.isPlaying;
-      _playing.add(v.isPlaying);
-    }
-    if (v.isBuffering != _lastBuffering) {
-      _lastBuffering = v.isBuffering;
-      _buffering.add(v.isBuffering);
-    }
-    if (v.duration != _lastDuration) {
-      _lastDuration = v.duration;
-      _duration.add(v.duration);
-    }
-    final w = v.size.width.round(), h = v.size.height.round();
-    if (w != _lastW || h != _lastH) {
-      _lastW = w;
-      _lastH = h;
-      _width.add(w);
-      _height.add(h);
-      _view.ping();
-    }
-    var buf = Duration.zero;
-    for (final r in v.buffered) {
-      if (r.end > buf) buf = r.end;
-    }
-    if (buf != _lastBuffer) {
-      _lastBuffer = buf;
-      _buffer.add(buf);
-    }
-    if (v.isCompleted != _lastCompleted) {
-      _lastCompleted = v.isCompleted;
-      _completed.add(v.isCompleted);
-    }
-    if (v.hasError && v.errorDescription != _lastError) {
-      _lastError = v.errorDescription;
-      _error.add(v.errorDescription ?? 'playback error');
-    }
-  }
-
-  bool _pumping = false;
-
-  /// The plugin reports time twice a second. Asking directly gives smooth time for the seek
-  /// bar and exact timing for subtitles.
-  Future<void> _pump() async {
-    final c = _c;
-    if (_disposed || c == null || _pumping || !c.value.isInitialized) return;
-    _pumping = true;
-    try {
-      final p = await c.position;
-      if (p != null && !_disposed && c == _c) {
-        _lastPos = p;
-        _position.add(p);
-        _refreshCue();
-      }
-    } catch (_) {
-    } finally {
-      _pumping = false;
-    }
-  }
-
   @override
-  Future<void> play() async => _c?.play();
+  Future<void> play() => _ch.invokeMethod('play');
   @override
-  Future<void> pause() async => _c?.pause();
+  Future<void> pause() => _ch.invokeMethod('pause');
   @override
-  Future<void> playOrPause() async {
-    final c = _c;
-    if (c == null) return;
-    c.value.isPlaying ? await c.pause() : await c.play();
-  }
+  Future<void> playOrPause() => _lastPlaying ? pause() : play();
 
   @override
   Future<void> seek(Duration to) async {
-    final c = _c;
-    if (c == null) return;
     _lastPos = to;
     _position.add(to);
     _refreshCue();
-    await c.seekTo(to);
+    await _ch.invokeMethod('seek', {'ms': to.inMilliseconds});
   }
 
   @override
-  Future<void> setRate(double rate) async => _c?.setPlaybackSpeed(rate);
+  Future<void> setRate(double rate) => _ch.invokeMethod('rate', {'rate': rate});
   @override
-  Future<void> setVolume(double percent) async => _c?.setVolume((percent / 100).clamp(0.0, 1.0));
+  Future<void> setVolume(double percent) =>
+      _ch.invokeMethod('volume', {'v': (percent / 100).clamp(0.0, 1.0)});
 
   @override
   Future<void> setAudioTrack(AudioTrack t) async {
-    final c = _c;
-    if (c == null) return;
     final ord = int.tryParse(t.id);
     if (ord == null) return;
     try {
-      final list = await c.getAudioTracks();
-      if (ord >= 0 && ord < list.length) {
-        await c.selectAudioTrack(list[ord].id);
-        _audioSel = '$ord';
-      }
+      if (await _ch.invokeMethod<bool>('selectAudio', {'index': ord}) == true) _audioSel = '$ord';
     } catch (e) {
       note('audio track change failed: $e');
     }
@@ -526,87 +498,54 @@ class ExoEngine implements PlayEngine {
   @override
   Future<void> dispose() async {
     _disposed = true;
-    _tick?.cancel();
-    final c = _c;
-    _c = null;
-    c?.removeListener(_onValue);
-    await c?.dispose();
+    await _sub?.cancel();
+    try {
+      await _ch.invokeMethod('release');
+    } catch (_) {}
     for (final s in [_position, _duration, _buffer, _playing, _buffering, _completed, _tracks, _width, _height, _error, _log]) {
       await s.close();
     }
-    _view.dispose();
+    _shown.dispose();
     _cueText.dispose();
   }
 
   @override
-  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style}) {
-    return ListenableBuilder(
-      listenable: _view,
-      builder: (context, _) {
-        final c = _c;
-        if (c == null || !c.value.isInitialized || c.value.size.isEmpty) {
-          return const ColoredBox(color: Colors.black);
-        }
-        final size = c.value.size;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // A native video surface takes touches for itself and never gives them back, which
-            // left the screen dead once the controls hid. Ignore them here: the player screen's
-            // own gesture layer handles taps, swipes and the volume/brightness gestures.
-            IgnorePointer(
-              child: LayoutBuilder(
-              builder: (context, box) {
-                final ar = size.width / size.height;
-                final cw = box.maxWidth, ch = box.maxHeight;
-                late double w, h;
-                final cover = fit == BoxFit.cover;
-                if ((cw / ch > ar) != cover) {
-                  h = ch;
-                  w = h * ar;
-                } else {
-                  w = cw;
-                  h = w / ar;
-                }
-                // sized directly (no scaling transform), as platform views need
-                final view = SizedBox(width: w, height: h, child: vp.VideoPlayer(c));
-                // Fit: the picture already lies inside the screen, so no clip layer over the
-                // native surface. Fill: crop what spills over.
-                if (!cover) return Center(child: view);
-                return ClipRect(
-                  child: OverflowBox(
-                    minWidth: w,
-                    maxWidth: w,
-                    minHeight: h,
-                    maxHeight: h,
-                    child: view,
+  Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0}) {
+    final cover = fit == BoxFit.cover;
+    if (cover != _cover) {
+      _cover = cover;
+      _ch.invokeMethod('fit', {'cover': cover});
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // the video itself is below the Flutter surface: keep this spot see-through
+        ValueListenableBuilder<bool>(
+          valueListenable: _shown,
+          builder: (_, shown, __) => shown ? const SizedBox.expand() : const ColoredBox(color: Colors.black),
+        ),
+        IgnorePointer(
+          child: LayoutBuilder(
+            builder: (context, screen) => ValueListenableBuilder<String>(
+              valueListenable: _cueText,
+              builder: (context, text, _) {
+                if (text.isEmpty) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(screen.maxHeight) + lift),
+                    child: Text(text,
+                        textAlign: TextAlign.center,
+                        // the subtitle size setting decides, not the app-wide text scale
+                        textScaler: TextScaler.noScaling,
+                        style: style.textStyleFor(screen.maxHeight)),
                   ),
                 );
               },
             ),
-            ),
-            IgnorePointer(
-              child: LayoutBuilder(
-                builder: (context, screen) => ValueListenableBuilder<String>(
-                  valueListenable: _cueText,
-                  builder: (context, text, _) {
-                    if (text.isEmpty) return const SizedBox.shrink();
-                    return Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(screen.maxHeight)),
-                        child: Text(text,
-                            textAlign: TextAlign.center,
-                            style: style.textStyleFor(screen.maxHeight)),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

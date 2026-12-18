@@ -194,14 +194,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _forceMpvFor = _item.id;
     _note('switching to mpv: $why');
     _showToast('Using the compatible player');
-    _open(pos);
+    // if the first engine failed before it reached the resume point, start where it was asked to
+    _open(pos > Duration.zero ? pos : _openStart);
   }
 
-  static const _exoVideo = {'h264', 'hevc', 'vp9'};
-  static const _exoAudio = {'aac', 'mp3', 'ac3', 'eac3', 'opus', 'vorbis', 'flac'};
+  static const _exoVideo = {'h264', 'hevc', 'vp9', 'av1'};
 
-  /// Can the phone's own player (ExoPlayer) handle this file? DTS, TrueHD, AV1 and a few other
-  /// formats have no decoder on most phones, so those go to mpv.
+  /// Hardware video decoders of this phone. AV1 goes to ExoPlayer only with a hardware one:
+  /// phones without (Galaxy A51 and similar) decode it faster in mpv's dav1d than in Android's.
+  static Set<String>? _hwVideo;
+  // AC3, EAC3, DTS and TrueHD play through the bundled FFmpeg audio decoder when the phone has none
+  static const _exoAudio = {
+    'aac', 'mp3', 'mp2', 'ac3', 'eac3', 'dts', 'dca', 'truehd', 'mlp', 'opus', 'vorbis', 'flac', 'alac',
+  };
+
+  /// Can ExoPlayer handle this file? Sound is always covered (phone decoder or FFmpeg). Video
+  /// must be one the phone decodes in hardware; 10-bit H.264 and picture subtitles go to mpv.
   bool _exoCapable(Item f, _TrackPlan plan) {
     if (!_android || !settings.hardwareDecoding) return false;
     if (_forceMpvFor == f.id) return false;
@@ -221,6 +229,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final s = v.first;
       final c = (s.codec ?? '').toLowerCase();
       if (!_exoVideo.contains(c)) return false;
+      if (c == 'av1' && !(_hwVideo ?? const {}).contains('video/av01')) return false;
       if (c == 'h264' && (s.bitDepth ?? 8) > 8) return false;
     }
     final a = f.streams.where((s) => s.type == 'Audio').toList();
@@ -234,6 +243,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<PlayEngine> _useEngine(Item f, _TrackPlan plan) async {
+    if (_android) _hwVideo ??= await ExoEngine.hardwareVideo();
     final wantExo = _exoCapable(f, plan);
     final cur = _eng;
     if (cur != null && (cur.kind == 'exo') == wantExo) return cur;
@@ -351,7 +361,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return fits.isNotEmpty ? fits.first : best();
   }
 
+  Duration _openStart = Duration.zero;
+
   Future<void> _open(Duration start) async {
+    _openStart = start;
     final it = _item;
     _note('opening ${it.name}');
 
@@ -843,7 +856,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (e == null) return;
     if (e.kind == 'exo') {
       if (mounted) {
-        setState(() => decode = 'engine=ExoPlayer (hardware, direct to screen)  video=${vw}x$vh  audio track=${e.audioId}\nseek preview: $_previewKind');
+        final s = e is ExoEngine ? e.stats : '';
+        setState(() => decode = 'engine=ExoPlayer (native surface)  $s\nseek preview: $_previewKind');
       }
       return;
     }
@@ -1394,7 +1408,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         if (!didPop) _leave();
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
+        // ExoPlayer's picture is a native surface under the Flutter UI: leave it see-through
+        backgroundColor: _eng?.kind == 'exo' ? Colors.transparent : Colors.black,
         body: Focus(
           autofocus: true,
           onKeyEvent: (node, event) {
@@ -1502,6 +1517,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               context,
                               fit: _fill ? BoxFit.cover : BoxFit.contain,
                               style: style,
+                              lift: showControls ? (compact ? 52 : 76) : 0,
                             ),
                     ),
                     if (buffering)

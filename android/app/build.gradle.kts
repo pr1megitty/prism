@@ -47,3 +47,10 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Media3 for the native player; the FFmpeg audio decoder (Jellyfin, GPL-3.0) is built
+    // against 1.9.0, so both stay on that version.
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
+}

@@ -1,7 +1,7 @@
 name: prism
 description: Direct-play Jellyfin client for Android and Windows.
 publish_to: none
-version: 0.13.0+14
+version: 0.14.0+15
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -12,8 +12,6 @@ dependencies:
   media_kit: ^1.1.11
   media_kit_video: ^1.2.5
   media_kit_libs_video: ^1.0.5
-  # ExoPlayer (Media3) on Android: hardware decoding straight to a SurfaceView
-  video_player: ^2.11.0
   http: ^1.2.2
   shared_preferences: ^2.3.2
   window_manager: ^0.7.2

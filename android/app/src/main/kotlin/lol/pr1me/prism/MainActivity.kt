@@ -6,7 +6,10 @@ import android.os.Build
 import android.provider.Settings
 import android.view.Display
 import android.view.WindowManager
+import androidx.media3.common.util.UnstableApi
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
+import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.abs
@@ -24,11 +27,26 @@ import kotlin.math.roundToInt
  * prism/device   - volume and brightness for the swipe gestures in the player
  *   Volume is the media volume. Brightness only changes this app's window.
  */
+@UnstableApi
 class MainActivity : FlutterActivity() {
+
+    private var nativePlayer: NativePlayer? = null
+
+    // Flutter draws on a transparent surface above the window, so the video SurfaceView that
+    // NativePlayer puts underneath shows through wherever the player screen leaves a hole.
+    override fun getRenderMode(): RenderMode = RenderMode.surface
+    override fun getTransparencyMode(): TransparencyMode = TransparencyMode.transparent
+
+    override fun onDestroy() {
+        nativePlayer?.dispose()
+        nativePlayer = null
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        nativePlayer = NativePlayer(this, messenger)
 
         MethodChannel(messenger, "prism/display").setMethodCallHandler { call, result ->
             when (call.method) {

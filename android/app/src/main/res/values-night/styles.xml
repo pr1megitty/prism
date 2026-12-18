@@ -13,6 +13,8 @@
 
          This Theme is only used starting with V2 of Flutter's Android embedding. -->
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+        <!-- black: the player's video sits under a transparent Flutter surface, and any part of
+             the window it does not cover (letterbox bars) shows this colour -->
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

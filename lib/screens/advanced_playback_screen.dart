@@ -81,9 +81,10 @@ class _AdvancedPlaybackScreenState extends State<AdvancedPlaybackScreen> {
                 ),
                 _choice<String>(
                   'Player engine',
-                  'Automatic uses ExoPlayer whenever the phone can play the file: smooth 4K, correct HDR, '
-                      'no broken pixels. Files with DTS/TrueHD sound or PGS subtitles use mpv. '
-                      'Applies to the next video you start.',
+                  'Automatic uses ExoPlayer, drawn straight to the screen like a native app, whenever the '
+                      'phone decodes the video in hardware. Any sound format works (FFmpeg fills in DTS, '
+                      'TrueHD, AC3). mpv takes PGS subtitles, 10-bit H.264, and AV1 on phones without an '
+                      'AV1 chip. Applies to the next video you start.',
                   settings.androidEngine,
                   const {
                     'auto': 'Automatic (recommended)',
