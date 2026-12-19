@@ -19,6 +19,7 @@ import '../player/seek_bar.dart';
 import '../player/track_memory.dart';
 import '../cast/cast_panel.dart';
 import '../cast/cast_service.dart';
+import '../server_config.dart';
 import '../settings.dart';
 import '../widgets/media_widgets.dart';
 
@@ -124,7 +125,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (_android) {
+    if (isPhone) {
       SystemChrome.setPreferredOrientations(
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
@@ -260,7 +261,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ? ExoEngine()
         : MpvEngine(
             // phones have little memory to spare
-            bufferBytes: (_android ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
+            bufferBytes: (isPhone ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
             hardware: settings.hardwareDecoding,
           );
     _eng = e;
@@ -300,7 +301,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     displayMatcher.restore();
     _eng?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (_android) SystemChrome.setPreferredOrientations([]);
+    if (isPhone) SystemChrome.setPreferredOrientations([]);
     super.dispose();
   }
 
@@ -351,7 +352,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       return l.first;
     }
 
-    if (settings.versionPref == 'best' || !_android) return best();
+    if (settings.versionPref == 'best' || !isPhone) return best();
     final size = View.of(context).physicalSize;
     final targetW = math.min(math.max(size.width, size.height), 1920.0);
     final fits = s.where((x) => (x.width ?? 0) >= targetW * 0.9).toList()

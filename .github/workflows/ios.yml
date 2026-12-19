@@ -1,0 +1,29 @@
+name: Build PR1ME for iPhone
+
+# Unsigned IPA for sideloading (Sideloadly, AltStore, SideStore sign it with the user's Apple ID).
+# Run by hand from the Actions tab; the IPA is attached to the run, not to a release.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.2'
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package IPA
+        run: |
+          V=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "PR1ME-v$V-ios-unsigned.ipa" Payload
+          ls -lh *.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: PR1ME-*.ipa
