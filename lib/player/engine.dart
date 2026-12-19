@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -65,10 +66,36 @@ class MpvEngine implements PlayEngine {
       player,
       configuration: VideoControllerConfiguration(enableHardwareAcceleration: hardware),
     );
+    if (Platform.isWindows) _capSub = player.stream.videoParams.listen(_capToScreen);
   }
 
   late final Player player;
   late final VideoController controller;
+  StreamSubscription<VideoParams>? _capSub;
+
+  /// media_kit renders into a texture as big as the video, so a 4K film on a 768p laptop has
+  /// mpv tone-map and draw 8 million pixels a frame only for the screen to shrink them again.
+  /// Weak laptop GPUs drop frames doing that. Render at most at the monitor's size instead.
+  Future<void> _capToScreen(VideoParams v) async {
+    final w = v.dw ?? 0, h = v.dh ?? 0;
+    final screen = WidgetsBinding.instance.platformDispatcher.displays.firstOrNull?.size;
+    if (w <= 0 || h <= 0 || screen == null) return;
+    final s = math.min(1.0, math.min(screen.width / w, screen.height / h));
+    if (s >= 1) return;
+    // shortcut: media_kit's own listener resets the size to the video's on the same event and
+    // its setSize() skips "unchanged" sizes, so set it after that, straight on its channel.
+    await Future.delayed(const Duration(milliseconds: 400));
+    try {
+      await const MethodChannel('com.alexmercerind/media_kit_video').invokeMethod(
+        'VideoOutputManager.SetSize',
+        {
+          'handle': (await player.handle).toString(),
+          'width': (w * s).round().toString(),
+          'height': (h * s).round().toString(),
+        },
+      );
+    } catch (_) {}
+  }
 
   @override
   String get kind => 'mpv';
@@ -125,7 +152,10 @@ class MpvEngine implements PlayEngine {
   @override
   Future<void> setSubtitleTrack(SubtitleTrack t) => player.setSubtitleTrack(t);
   @override
-  Future<void> dispose() => player.dispose();
+  Future<void> dispose() {
+    _capSub?.cancel();
+    return player.dispose();
+  }
 
   @override
   Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0}) {

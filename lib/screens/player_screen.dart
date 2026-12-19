@@ -132,6 +132,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         (_) => api.reportProgress(_item.id, _ticks, !playing));
     _diagT = Timer.periodic(const Duration(seconds: 3), (_) {
       if (showDiag && playing) _probe();
+      _dropCheck();
     });
     _freezeT = Timer.periodic(const Duration(seconds: 2), (_) => _freezeCheck());
     WidgetsBinding.instance.addObserver(this);
@@ -583,6 +584,45 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     'hdr-compute-peak': 'auto',
   };
 
+  /// For PCs that can't keep up with [_desktopMpv] (Celeron/Pentium laptops on a 4K HDR file):
+  /// plain scaling and no per-frame HDR peak measuring. Close to what mpv's "fast" profile does.
+  static const _lightMpv = {
+    'scale': 'bilinear',
+    'cscale': 'bilinear',
+    'dscale': 'bilinear',
+    'correct-downscaling': 'no',
+    'linear-downscaling': 'no',
+    'sigmoid-upscaling': 'no',
+    'hdr-compute-peak': 'no',
+    'dither': 'ordered',
+  };
+
+  /// Once this PC drops frames, every later video this session starts in light mode.
+  static bool _lightPc = false;
+  int? _drops;
+
+  /// Every 3 s on desktop mpv: if the screen dropped frames steadily, switch to [_lightMpv].
+  Future<void> _dropCheck() async {
+    final e = _eng;
+    if (_android || _lightPc || e == null || e.kind != 'mpv' || !playing || pos < const Duration(seconds: 5)) {
+      _drops = null;
+      return;
+    }
+    try {
+      final n = int.parse('${await (e.mpv as dynamic).getProperty('frame-drop-count')}');
+      final before = _drops;
+      _drops = n;
+      // a few drops after a seek are normal; ~10 a check is a picture visibly stuttering
+      if (before == null || n - before < 10) return;
+      _lightPc = true;
+      for (final x in _lightMpv.entries) {
+        await _prop(e.mpv, x.key, x.value);
+      }
+      _note('frames dropping: lighter rendering on');
+      _showToast('Lighter picture settings for smoother playback');
+    } catch (_) {}
+  }
+
   /// Decoder and language options handed to mpv before the file opens.
   /// mpv numbers tracks of each kind from 1, in the same order the server lists them.
   Future<void> _applyMpvSettings(Item f, _TrackPlan plan) async {
@@ -596,7 +636,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final hw = _androidHwdec(f) ?? _defaultHwdec;
       if (hw != null && hw.isNotEmpty) await _prop(p, 'hwdec', hw);
     } else {
-      for (final e in _desktopMpv.entries) {
+      for (final e in {..._desktopMpv, if (_lightPc) ..._lightMpv}.entries) {
         await _prop(p, e.key, e.value);
       }
       // auto-safe: only decoders mpv vouches for (D3D11VA first). Plain "auto" may pick ones
