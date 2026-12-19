@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import 'api/jellyfin_api.dart';
@@ -80,7 +82,9 @@ class HeroConfig {
 
 /// Settings the admin set once on the Jellyfin server, shared by every PR1ME app.
 class ServerConfig {
-  SubStyle? subDefault;
+  /// Subtitle defaults, one for computers and one for phones; a phone without its own
+  /// default uses the computer one.
+  SubStyle? subDefault, subDefaultPhone;
   HeroConfig hero = const HeroConfig();
   bool loaded = false;
   Future<void>? _loading;
@@ -91,12 +95,13 @@ class ServerConfig {
   }
 
   Future<void> _load() async {
-    final r = await api.readServerJsons(['subs', 'hero']);
+    final r = await api.readServerJsons(['subs', 'subsPhone', 'hero']);
     if (r == null) {
       _loading = null; // try again next time
       return;
     }
     subDefault = r['subs'] != null ? SubStyle.fromJson(r['subs']!) : null;
+    subDefaultPhone = r['subsPhone'] != null ? SubStyle.fromJson(r['subsPhone']!) : null;
     hero = r['hero'] != null ? HeroConfig.fromJson(r['hero']!) : const HeroConfig();
     loaded = true;
     serverConfigChanged.value++;
@@ -109,11 +114,23 @@ class ServerConfig {
     serverConfigChanged.value++;
   }
 
-  Future<void> saveSubDefault(SubStyle? s) async {
-    await api.writeServerJson('subs', s?.toJson());
-    subDefault = s;
+  /// The default for this device: the phone one on Android and iOS.
+  SubStyle? get subDefaultHere => isPhone ? (subDefaultPhone ?? subDefault) : subDefault;
+
+  SubStyle? subDefaultFor({required bool phone}) => phone ? subDefaultPhone : subDefault;
+
+  Future<void> saveSubDefault(SubStyle? s, {bool phone = false}) async {
+    await api.writeServerJson(phone ? 'subsPhone' : 'subs', s?.toJson());
+    if (phone) {
+      subDefaultPhone = s;
+    } else {
+      subDefault = s;
+    }
     serverConfigChanged.value++;
   }
 }
 
 final ServerConfig serverConfig = ServerConfig();
+
+/// Phones get the phone subtitle default.
+final bool isPhone = Platform.isAndroid || Platform.isIOS;

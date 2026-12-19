@@ -129,26 +129,53 @@ class MpvEngine implements PlayEngine {
 
   @override
   Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0}) {
-    return LayoutBuilder(
-      builder: (context, box) => Video(
-        controller: controller,
-        // our own controls only: media_kit would otherwise draw a second interface underneath
-        controls: NoVideoControls,
-        fit: fit,
-        subtitleViewConfiguration: SubtitleViewConfiguration(
-          visible: true,
-          // media_kit otherwise shrinks text by sqrt(area / 1920x1080), about 0.37 on a phone,
-          // on top of our own sizing: "Large" came out around 7 dp
-          textScaler: TextScaler.noScaling,
-          style: style.textStyleFor(box.maxHeight),
-          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(box.maxHeight) + lift),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Video(
+          controller: controller,
+          // our own controls only: media_kit would otherwise draw a second interface underneath
+          controls: NoVideoControls,
+          fit: fit,
+          // media_kit's subtitle view keeps the padding it was built with (position changes never
+          // reached it) and shrinks text by sqrt(area / 1920x1080): we draw the text ourselves
+          subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
         ),
-      ),
+        StreamBuilder<List<String>>(
+          stream: player.stream.subtitle,
+          initialData: player.state.subtitle,
+          builder: (context, snap) => subtitleOverlay(
+              [for (final l in snap.data ?? const <String>[]) if (l.trim().isNotEmpty) l.trim()].join('\n'),
+              style,
+              lift),
+        ),
+      ],
     );
   }
 }
 
 // ---------------------------------------------------------------------------- subtitles for ExoPlayer
+
+/// Text subtitles over the video, for both engines: sized from the screen height and placed
+/// [SubStyle.lift] of it above the bottom, plus [lift] while the controls show.
+Widget subtitleOverlay(String text, SubStyle style, double lift) {
+  if (text.isEmpty) return const SizedBox.shrink();
+  return IgnorePointer(
+    child: LayoutBuilder(
+      builder: (context, screen) => Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(screen.maxHeight) + lift),
+          child: Text(text,
+              textAlign: TextAlign.center,
+              // the subtitle size setting decides, not the app-wide text scale
+              textScaler: TextScaler.noScaling,
+              style: style.textStyleFor(screen.maxHeight)),
+        ),
+      ),
+    ),
+  );
+}
 
 class Cue {
   final Duration start, end;
@@ -524,26 +551,9 @@ class ExoEngine implements PlayEngine {
           valueListenable: _shown,
           builder: (_, shown, __) => shown ? const SizedBox.expand() : const ColoredBox(color: Colors.black),
         ),
-        IgnorePointer(
-          child: LayoutBuilder(
-            builder: (context, screen) => ValueListenableBuilder<String>(
-              valueListenable: _cueText,
-              builder: (context, text, _) {
-                if (text.isEmpty) return const SizedBox.shrink();
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(24, 24, 24, style.bottomFor(screen.maxHeight) + lift),
-                    child: Text(text,
-                        textAlign: TextAlign.center,
-                        // the subtitle size setting decides, not the app-wide text scale
-                        textScaler: TextScaler.noScaling,
-                        style: style.textStyleFor(screen.maxHeight)),
-                  ),
-                );
-              },
-            ),
-          ),
+        ValueListenableBuilder<String>(
+          valueListenable: _cueText,
+          builder: (context, text, _) => subtitleOverlay(text, style, lift),
         ),
       ],
     );

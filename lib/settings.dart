@@ -42,7 +42,7 @@ class AppSettings {
   late SharedPreferences _p;
 
   SubStyle get subStyle =>
-      subCustom ? subLocal : (serverConfig.subDefault ?? SubStyle.defaults);
+      subCustom ? subLocal : (serverConfig.subDefaultHere ?? SubStyle.defaults);
 
   Future<void> setSubStyle(SubStyle s) {
     subLocal = s;

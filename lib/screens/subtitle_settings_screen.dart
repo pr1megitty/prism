@@ -17,10 +17,15 @@ class SubtitleSettingsScreen extends StatefulWidget {
 }
 
 class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
-  late SubStyle _s = widget.adminDefault
-      ? (serverConfig.subDefault ?? SubStyle.defaults)
-      : settings.subStyle;
+  /// Which server default the admin edits: phones or computers.
+  bool _phone = isPhone;
+  late SubStyle _s = widget.adminDefault ? _adminStart() : settings.subStyle;
   bool _saving = false;
+
+  SubStyle _adminStart() =>
+      serverConfig.subDefaultFor(phone: _phone) ??
+      (_phone ? serverConfig.subDefault : null) ??
+      SubStyle.defaults;
 
   void _set(SubStyle s) {
     setState(() => _s = s);
@@ -30,10 +35,11 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
   Future<void> _saveForEveryone() async {
     setState(() => _saving = true);
     try {
-      await serverConfig.saveSubDefault(_s);
+      await serverConfig.saveSubDefault(_s, phone: _phone);
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
-            content: Text('Saved. New users start with this style; people who changed theirs keep it.')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text('Saved for ${_phone ? 'phones' : 'computers'}. New users start with this '
+                'style; people who changed theirs keep it.')));
       }
     } catch (e) {
       if (mounted) {
@@ -47,8 +53,8 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
 
   Future<void> _removeServerDefault() async {
     try {
-      await serverConfig.saveSubDefault(null);
-      if (mounted) setState(() => _s = SubStyle.defaults);
+      await serverConfig.saveSubDefault(null, phone: _phone);
+      if (mounted) setState(() => _s = _adminStart());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)
@@ -80,17 +86,23 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: _s.position == 'higher' ? 56 : 18),
-                child: Text(
-                  'Do you hear that too?\nOver there by the lake.',
-                  textAlign: TextAlign.center,
-                  style: _s.textStyle(base: 20),
+            LayoutBuilder(builder: (context, c) {
+              // drawn as the player would on a landscape phone (360 dp) or a 1080p screen, shrunk
+              final ref = (widget.adminDefault ? _phone : isPhone) ? 360.0 : 1080.0;
+              final st = _s.textStyleFor(ref);
+              return Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(8, 8, 8, c.maxHeight * _s.lift),
+                  child: Text(
+                    'Do you hear that too?\nOver there by the lake.',
+                    textAlign: TextAlign.center,
+                    textScaler: TextScaler.noScaling,
+                    style: st.copyWith(fontSize: st.fontSize! * c.maxHeight / ref),
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
           ],
         ),
       ),
@@ -109,19 +121,22 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         ),
       );
 
+  Widget _sliderRow(IconData icon, String label, String value, Widget slider) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+        child: Column(children: [
+          Row(children: [
+            Icon(icon, color: Colors.white54, size: 22),
+            const SizedBox(width: 14),
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 16))),
+            Text(value, style: const TextStyle(color: Colors.white70)),
+          ]),
+          slider,
+        ]),
+      );
+
   Widget _controls() {
     final rows = <Widget>[
-      _row(
-        Icons.format_size,
-        'Size',
-        Seg<double>(
-          value: _s.scale,
-          options: [
-            for (final v in SubStyle.sizes) (v, Text('A', style: TextStyle(fontSize: 11 + v * 8))),
-          ],
-          onChanged: (v) => _set(_s.copyWith(scale: v)),
-        ),
-      ),
+      _sliderRow(Icons.format_size, 'Size', '${(_s.scale * 100).round()}%', sizeSlider(_s, _set)),
       _row(
         Icons.palette_outlined,
         'Color',
@@ -154,15 +169,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         'Dark background',
         Switch(value: _s.background, onChanged: (v) => _set(_s.copyWith(background: v))),
       ),
-      _row(
-        Icons.vertical_align_bottom,
-        'Position',
-        Seg<String>(
-          value: _s.position,
-          options: const [('bottom', Text('Bottom')), ('higher', Text('Higher'))],
-          onChanged: (v) => _set(_s.copyWith(position: v)),
-        ),
-      ),
+      _sliderRow(Icons.vertical_align_bottom, 'Height', liftLabel(_s), liftSlider(_s, _set)),
     ];
     final spaced = <Widget>[];
     for (var i = 0; i < rows.length; i++) {
@@ -177,6 +184,17 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
       children: [
         const Text('Appearance', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
+        if (widget.adminDefault) ...[
+          Seg<bool>(
+            value: _phone,
+            options: const [(false, Text('Computer')), (true, Text('Phone'))],
+            onChanged: (v) => setState(() {
+              _phone = v;
+              _s = _adminStart();
+            }),
+          ),
+          const SizedBox(height: 12),
+        ],
         Material(
           color: kSurface,
           borderRadius: BorderRadius.circular(18),
@@ -185,10 +203,11 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         ),
         const SizedBox(height: 14),
         if (widget.adminDefault) ...[
-          const Text(
-            'This is the style new users start with. Anyone who changes their own style keeps it, '
-            'and your default never overwrites their choice.',
-            style: TextStyle(color: Colors.white60, height: 1.4),
+          Text(
+            'This is the style new users start with on ${_phone ? 'phones' : 'computers'}. '
+            '${_phone ? 'Phones without their own default use the computer one. ' : ''}'
+            'Anyone who changes their own style keeps it, and your default never overwrites their choice.',
+            style: const TextStyle(color: Colors.white60, height: 1.4),
           ),
           const SizedBox(height: 16),
           Row(
@@ -203,7 +222,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
                 style: FilledButton.styleFrom(minimumSize: const Size(220, 48)),
               ),
               const SizedBox(width: 12),
-              if (serverConfig.subDefault != null)
+              if (serverConfig.subDefaultFor(phone: _phone) != null)
                 TextButton(onPressed: _removeServerDefault, child: const Text('Remove default')),
             ],
           ),
@@ -214,7 +233,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.restart_alt),
-              title: Text(serverConfig.subDefault != null
+              title: Text(serverConfig.subDefaultHere != null
                   ? 'Use the server default'
                   : 'Reset to standard'),
               subtitle: Text(settings.subCustom

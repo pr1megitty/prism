@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
+import 'leaderboard_screen.dart';
 import 'list_screen.dart';
 import 'requests_screen.dart';
 import 'search_screen.dart';
@@ -20,7 +21,7 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
   final GlobalKey<ScaffoldState> _scaffold = GlobalKey<ScaffoldState>();
   late final Future<List<Item>> _views = api.views();
-  final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), HistoryScreen(), SettingsScreen()];
+  final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), LeaderboardScreen(tab: 3), HistoryScreen(), SettingsScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -140,6 +141,10 @@ class _AppShellState extends State<AppShell> {
                     selectedIcon: Icon(Icons.add_circle),
                     label: Text('Requests')),
                 NavigationRailDestination(
+                    icon: Icon(Icons.emoji_events_outlined),
+                    selectedIcon: Icon(Icons.emoji_events),
+                    label: Text('Leaderboard')),
+                NavigationRailDestination(
                     icon: Icon(Icons.history), label: Text('History')),
                 NavigationRailDestination(
                     icon: Icon(Icons.settings_outlined),
@@ -194,6 +199,10 @@ class _AppShellState extends State<AppShell> {
               icon: Icon(Icons.add_circle_outline),
               selectedIcon: Icon(Icons.add_circle),
               label: 'Requests'),
+          NavigationDestination(
+              icon: Icon(Icons.emoji_events_outlined),
+              selectedIcon: Icon(Icons.emoji_events),
+              label: 'Top'),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
           NavigationDestination(
               icon: Icon(Icons.settings_outlined),

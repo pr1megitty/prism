@@ -792,6 +792,18 @@ class JellyfinApi {
     }
   }
 
+  /// This week's board from the server's Weekly Leaderboard plugin. Null when the server
+  /// does not have the plugin.
+  Future<Map<String, dynamic>?> weeklyLeaderboard() async {
+    final r = await http.get(Uri.parse('$server/WeeklyLeaderboard'), headers: _h);
+    if (r.statusCode == 404) return null;
+    if (r.statusCode != 200) throw Exception('The leaderboard did not load (HTTP ${r.statusCode})');
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+  }
+
+  String userImageUrl(String userId, {int h = 120}) =>
+      '$server/Users/$userId/Images/Primary?maxHeight=$h&quality=90&api_key=$token';
+
   String personImageUrl(String id) =>
       '$server/Items/$id/Images/Primary?maxHeight=240&quality=90&api_key=$token';
 

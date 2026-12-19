@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 /// How text subtitles look. Used by the player, the settings preview and the server default.
 class SubStyle {
-  final double scale; // 0.8 / 1.0 / 1.3 / 1.7
+  final double scale; // text size multiplier, [minScale]..[maxScale]
   final String color; // white | yellow | gray
   final String outline; // off | thin | normal
   final bool shadow;
   final bool background;
-  final String position; // bottom | higher
+  /// Gap under the subtitle as a share of the picture height, [0, maxLift].
+  final double lift;
 
   const SubStyle({
     this.scale = 1.0,
@@ -15,11 +16,11 @@ class SubStyle {
     this.outline = 'normal',
     this.shadow = true,
     this.background = false,
-    this.position = 'bottom',
+    this.lift = 0.03,
   });
 
   static const defaults = SubStyle();
-  static const sizes = [0.8, 1.0, 1.3, 1.7];
+  static const minScale = 0.6, maxScale = 2.0, maxLift = 0.45;
 
   SubStyle copyWith({
     double? scale,
@@ -27,7 +28,7 @@ class SubStyle {
     String? outline,
     bool? shadow,
     bool? background,
-    String? position,
+    double? lift,
   }) =>
       SubStyle(
         scale: scale ?? this.scale,
@@ -35,7 +36,7 @@ class SubStyle {
         outline: outline ?? this.outline,
         shadow: shadow ?? this.shadow,
         background: background ?? this.background,
-        position: position ?? this.position,
+        lift: lift ?? this.lift,
       );
 
   Map<String, dynamic> toJson() => {
@@ -44,16 +45,19 @@ class SubStyle {
         'outline': outline,
         'shadow': shadow,
         'background': background,
-        'position': position,
+        'lift': lift,
+        // read by PR1ME 0.14 and older
+        'position': lift >= 0.08 ? 'higher' : 'bottom',
       };
 
   factory SubStyle.fromJson(Map<dynamic, dynamic> j) => SubStyle(
-        scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
+        scale: ((j['scale'] as num?)?.toDouble() ?? 1.0).clamp(minScale, maxScale),
         color: '${j['color'] ?? 'white'}',
         outline: '${j['outline'] ?? 'normal'}',
         shadow: j['shadow'] != false,
         background: j['background'] == true,
-        position: '${j['position'] ?? 'bottom'}',
+        lift: ((j['lift'] as num?)?.toDouble() ?? (j['position'] == 'higher' ? 0.15 : 0.03))
+            .clamp(0.0, maxLift),
       );
 
   Color get textColor {
@@ -67,15 +71,12 @@ class SubStyle {
     }
   }
 
-  /// Space between the subtitle and the bottom edge of the screen.
-  double get bottomPadding => position == 'higher' ? 120 : 48;
-
   /// Text sized in proportion to the screen height, like streaming apps: a landscape phone
   /// (~360 dp) gets ~20 dp at Normal and ~26 dp at Large; big screens stop at 48.
   TextStyle textStyleFor(double h) => textStyle(base: (h * 0.055).clamp(16.0, 48.0));
 
   /// Gap under the subtitle, proportional to the picture height.
-  double bottomFor(double h) => h * (position == 'higher' ? 0.15 : 0.028);
+  double bottomFor(double h) => h * lift;
 
   TextStyle textStyle({double base = 32}) {
     final shadows = <Shadow>[];
@@ -107,3 +108,26 @@ class SubStyle {
     );
   }
 }
+
+/// Subtitle size, 60% to 200%. Shared by Settings and the player panel.
+Widget sizeSlider(SubStyle s, ValueChanged<SubStyle> set) => Slider(
+      value: s.scale,
+      min: SubStyle.minScale,
+      max: SubStyle.maxScale,
+      divisions: 28,
+      inactiveColor: Colors.white24,
+      label: '${(s.scale * 100).round()}%',
+      onChanged: (v) => set(s.copyWith(scale: v)),
+    );
+
+/// How high the subtitle sits, as a share of the picture height from the bottom.
+Widget liftSlider(SubStyle s, ValueChanged<SubStyle> set) => Slider(
+      value: s.lift,
+      max: SubStyle.maxLift,
+      divisions: 45,
+      inactiveColor: Colors.white24,
+      label: liftLabel(s),
+      onChanged: (v) => set(s.copyWith(lift: v)),
+    );
+
+String liftLabel(SubStyle s) => s.lift < 0.005 ? 'Bottom' : '${(s.lift * 100).round()}%';

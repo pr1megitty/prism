@@ -136,7 +136,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Subtitle appearance'),
               subtitle: Text(settings.subCustom
                   ? 'Your own style'
-                  : (serverConfig.subDefault != null
+                  : (serverConfig.subDefaultHere != null
                       ? 'Following the server default'
                       : 'Standard')),
               trailing: const Icon(Icons.chevron_right),
@@ -255,7 +255,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.14.0'),
+              title: Text('PR1ME 0.15.0'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
           ]),

@@ -266,13 +266,7 @@ class _TracksPanelState extends State<TracksPanel> {
         ),
       );
 
-  String get _sizeName {
-    final s = _style.scale;
-    if (s < 0.9) return 'Small';
-    if (s < 1.15) return 'Normal';
-    if (s < 1.5) return 'Large';
-    return 'Extra large';
-  }
+  String get _sizeName => '${(_style.scale * 100).round()}%';
 
   String get _delayText {
     final d = _audio ? _ad : _sd;
@@ -333,25 +327,10 @@ class _TracksPanelState extends State<TracksPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _labeled(
-                'Size',
-                Seg<double>(
-                  value: _style.scale,
-                  options: [
-                    for (final s in SubStyle.sizes)
-                      (s, Text('A', style: TextStyle(fontSize: 10 + s * 7))),
-                  ],
-                  onChanged: (v) => _setStyle(_style.copyWith(scale: v)),
-                ),
-              ),
-              _labeled(
-                'Position',
-                Seg<String>(
-                  value: _style.position,
-                  options: const [('bottom', Text('Bottom')), ('higher', Text('Higher'))],
-                  onChanged: (v) => _setStyle(_style.copyWith(position: v)),
-                ),
-              ),
+              _labeled('Size', Text(_sizeName, style: const TextStyle(color: Colors.white70))),
+              sizeSlider(_style, _setStyle),
+              _labeled('Height', Text(liftLabel(_style), style: const TextStyle(color: Colors.white70))),
+              liftSlider(_style, _setStyle),
               _labeled(
                 'Dark background',
                 Switch(
@@ -436,7 +415,7 @@ class _TracksPanelState extends State<TracksPanel> {
         _divider(),
         _navRow('Adjust timing', _delayText, () => setState(() => _page = 'timing'), dense: true),
         if (!_audio)
-          _navRow('Appearance', '$_sizeName · ${_style.position == 'higher' ? 'Higher' : 'Bottom'}',
+          _navRow('Appearance', '$_sizeName · ${liftLabel(_style)}',
               () => setState(() => _page = 'appearance'), dense: true),
         const SizedBox(height: 4),
       ],
@@ -585,7 +564,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
           if (multi && cur != null)
             _navRow('Version', _versionLabel(cur), () => setState(() => _page = 'version')),
           _navRow('Quality', 'Direct Play', () => setState(() => _page = 'quality')),
-          if (api.isAdmin) ...[
+          ...[
             _divider(),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 2, 12, 8),
