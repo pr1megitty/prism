@@ -257,24 +257,6 @@ class ItemRow extends StatefulWidget {
 
 class _ItemRowState extends State<ItemRow> {
   late final Future<List<Item>> _f = widget.loader();
-  final ScrollController _sc = ScrollController();
-  bool _hover = false;
-
-  @override
-  void dispose() {
-    _sc.dispose();
-    super.dispose();
-  }
-
-  void _scrollBy(double dir) {
-    if (!_sc.hasClients) return;
-    final step = _sc.position.viewportDimension * 0.8 * dir;
-    _sc.animateTo(
-      (_sc.offset + step).clamp(0.0, _sc.position.maxScrollExtent),
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
-    );
-  }
 
   Future<void> _confirmRemove(Item it) async {
     final ok = await confirmAction(
@@ -299,37 +281,6 @@ class _ItemRowState extends State<ItemRow> {
   Widget _title() => Padding(
         padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 4),
         child: Text(widget.title, style: T.section),
-      );
-
-  /// Desktop arrows sit at the row edges over a fade into the page.
-  Widget _arrow(bool left) => Positioned(
-        top: 0,
-        bottom: 0,
-        left: left ? 0 : null,
-        right: left ? null : 0,
-        child: AnimatedOpacity(
-          opacity: _hover ? 1 : 0,
-          duration: Motion.standard,
-          child: IgnorePointer(
-            ignoring: !_hover,
-            child: Container(
-              width: 56,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: left ? Alignment.centerLeft : Alignment.centerRight,
-                  end: left ? Alignment.centerRight : Alignment.centerLeft,
-                  colors: [kBg.withValues(alpha: 0.9), kBg.withValues(alpha: 0)],
-                ),
-              ),
-              child: IconButton(
-                tooltip: left ? 'Back' : 'More',
-                onPressed: () => _scrollBy(left ? -1 : 1),
-                icon: Icon(left ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: 30),
-              ),
-            ),
-          ),
-        ),
       );
 
   /// Exactly what a card needs: picture, gap, title and one line under it, list padding.
@@ -382,30 +333,21 @@ class _ItemRowState extends State<ItemRow> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _title(),
-            MouseRegion(
-              onEnter: (_) => setState(() => _hover = true),
-              onExit: (_) => setState(() => _hover = false),
-              child: SizedBox(
-                height: _rowHeight(allWide),
-                child: Stack(
-                  children: [
-                    ListView.separated(
-                      controller: _sc,
-                      // vertical room so the 1.03 focus scale and outline aren't clipped
-                      padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
-                      clipBehavior: Clip.none,
-                      scrollDirection: Axis.horizontal,
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 12),
-                      itemBuilder: (_, i) => PosterCard(
-                        item: items[i],
-                        forceWide: widget.wide,
-                        width: posterWidth(context),
-                        onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
-                      ),
-                    ),
-                    if (isWide(context)) ...[_arrow(true), _arrow(false)],
-                  ],
+            // no arrow buttons: drag or swipe the row (mouse drag works on desktop)
+            SizedBox(
+              height: _rowHeight(allWide),
+              child: ListView.separated(
+                // vertical room so the 1.03 focus scale and outline aren't clipped
+                padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
+                clipBehavior: Clip.none,
+                scrollDirection: Axis.horizontal,
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => PosterCard(
+                  item: items[i],
+                  forceWide: widget.wide,
+                  width: posterWidth(context),
+                  onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
                 ),
               ),
             ),

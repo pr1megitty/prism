@@ -56,6 +56,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   String? _chosenSourceId;
   List<Segment> segments = [];
   List<Item> _episodes = [];
+  String? _upNextHidden; // "item@start" of the credits whose Next episode card was closed
   String? _episodesSeason;
 
   // Playback state. Time-like values live in notifiers, so only the widgets that show them
@@ -502,12 +503,74 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     });
   }
 
-  void _onCompleted() {
+  Item? _nextEpisode() {
     final i = _episodes.indexWhere((e) => e.id == _item.id);
-    if (i >= 0 && i + 1 < _episodes.length) {
-      _showToast('Next: ${_episodes[i + 1].name}');
-      _switchTo(_episodes[i + 1]);
+    return i >= 0 && i + 1 < _episodes.length ? _episodes[i + 1] : null;
+  }
+
+  void _onCompleted() {
+    final n = _nextEpisode();
+    if (n != null) {
+      _showToast('Next: ${n.name}');
+      _switchTo(n);
     }
+  }
+
+  /// Shown over the credits when there is a next episode, in place of "Skip credits".
+  Widget _upNext(Item next, Segment seg) {
+    final compact = MediaQuery.sizeOf(context).shortestSide < 600;
+    final w = compact ? 260.0 : 320.0;
+    final code = next.episodeNo == null ? '' : 'S${next.seasonNo ?? 1}E${next.episodeNo}  ·  ';
+    return Container(
+      width: w,
+      decoration: BoxDecoration(
+        color: kSurface.withValues(alpha: 0.97),
+        borderRadius: BorderRadius.circular(kRadius),
+        border: Border.all(color: kLine),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 24)],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Stack(fit: StackFit.expand, children: [
+              Image.network(api.imageUrl(next.id, h: 360), fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => ColoredBox(color: kSurface2)),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  tooltip: 'Watch the credits',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  onPressed: () => setState(() => _upNextHidden = '${_item.id}@${seg.start}'),
+                ),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('NEXT EPISODE', style: T.overline.copyWith(color: kAccentLight)),
+              const SizedBox(height: 4),
+              Text('$code${next.name}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.label),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Play next episode'),
+                  onPressed: () => _switchTo(next),
+                ),
+              ),
+            ]),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _prop(dynamic p, String k, String v) async {
@@ -1636,6 +1699,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                           valueListenable: _segN,
                           builder: (context, seg, _) {
                             if (seg == null || _cast.active) return const SizedBox.shrink();
+                            final next = seg.type == 'Outro' ? _nextEpisode() : null;
+                            if (next != null) {
+                              if (_upNextHidden == '${_item.id}@${seg.start}') return const SizedBox.shrink();
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 24),
+                                child: _upNext(next, seg),
+                              );
+                            }
                             return Padding(
                               padding: const EdgeInsets.only(right: 24),
                               child: FilledButton.tonal(
