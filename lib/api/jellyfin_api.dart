@@ -801,6 +801,27 @@ class JellyfinApi {
     return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
   }
 
+  /// Sets the signed-in user's profile picture. Jellyfin takes the image base64-encoded,
+  /// with the picture's own type as Content-Type.
+  Future<void> setUserImage(List<int> bytes, String mimeType) async {
+    final h = {..._h, 'Content-Type': mimeType};
+    final body = base64Encode(bytes);
+    final ok = await _firstOk([
+      () => http.post(Uri.parse('$server/UserImage?userId=$userId'), headers: h, body: body),
+      () => http.post(Uri.parse('$server/Users/$userId/Images/Primary'), headers: h, body: body),
+    ]);
+    if (!ok) throw Exception('The server did not accept the picture');
+  }
+
+  /// Removes the signed-in user's profile picture.
+  Future<void> removeUserImage() async {
+    final ok = await _firstOk([
+      () => http.delete(Uri.parse('$server/UserImage?userId=$userId'), headers: _h),
+      () => http.delete(Uri.parse('$server/Users/$userId/Images/Primary'), headers: _h),
+    ]);
+    if (!ok) throw Exception('The server did not remove the picture');
+  }
+
   String userImageUrl(String userId, {int h = 120}) =>
       '$server/Users/$userId/Images/Primary?maxHeight=$h&quality=90&api_key=$token';
 

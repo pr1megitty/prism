@@ -119,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Row(children: [
               Expanded(child: Text('Settings', style: T.titleL)),
-              const UserAvatar(size: 40),
+              UserAvatar(size: 40, tooltip: 'Change profile picture', onTap: () => changeAvatar(context)),
             ]),
           ),
           // Phones and tablets: History and Leaderboard live here instead of in the tab bar.
@@ -262,9 +262,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ]),
           _section('Account', [
             ListTile(
-              leading: const Icon(Icons.person_outline),
+              leading: const UserAvatar(size: 28),
               title: Text(api.userName ?? ''),
               subtitle: Text(api.server),
+            ),
+            ListTile(
+              leading: const Icon(Icons.account_circle_outlined),
+              title: const Text('Profile picture'),
+              subtitle: const Text('Change or remove it. Saved on your Jellyfin server'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: () => changeAvatar(context),
             ),
             ListTile(
               leading: const Icon(Icons.logout),

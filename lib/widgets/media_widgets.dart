@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
@@ -469,11 +470,15 @@ Future<bool> confirmAction(
   return ok == true;
 }
 
+/// Bumped when the profile picture changes, so every avatar loads the new one.
+final ValueNotifier<int> avatarVersion = ValueNotifier<int>(0);
+
 /// The signed-in user's Jellyfin picture in a circle, or the first letter of the name without one.
 class UserAvatar extends StatelessWidget {
   final double size;
   final VoidCallback? onTap;
-  const UserAvatar({super.key, this.size = 34, this.onTap});
+  final String? tooltip;
+  const UserAvatar({super.key, this.size = 34, this.onTap, this.tooltip});
 
   @override
   Widget build(BuildContext context) {
@@ -484,26 +489,32 @@ class UserAvatar extends StatelessWidget {
       child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
           style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: kText1)),
     );
-    final circle = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
-      child: ClipOval(
-        child: api.userId == null
-            ? initial
-            : Image.network(
-                api.userImageUrl(api.userId!, h: (size * 3).round()),
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => initial,
-              ),
+    final circle = ValueListenableBuilder<int>(
+      valueListenable: avatarVersion,
+      builder: (_, v, __) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+        child: ClipOval(
+          child: api.userId == null
+              ? initial
+              : Image.network(
+                  // &v= skips the cached copy after a change
+                  '${api.userImageUrl(api.userId!, h: (size * 3).round())}&v=$v',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => initial,
+                ),
+        ),
       ),
     );
     if (onTap == null) return circle;
+    final tip = tooltip ?? (name.isEmpty ? 'Settings' : '$name · Settings');
     return Tooltip(
-      message: name.isEmpty ? 'Settings' : '$name · Settings',
+      message: tip,
       child: Semantics(
         button: true,
-        label: 'Profile and settings',
+        label: tip,
+        excludeSemantics: true,
         child: InkResponse(
           onTap: onTap,
           radius: 24,
@@ -515,7 +526,87 @@ class UserAvatar extends StatelessWidget {
   }
 }
 
-/// A main page (History, Leaderboard) opened on its own, with a back button over it.
+/// Lets the user pick a new profile picture, or remove it, and saves it on the Jellyfin server.
+Future<void> changeAvatar(BuildContext context) async {
+  final wide = isWide(context);
+  Widget option(BuildContext ctx, IconData icon, String label, String value, {Color? color}) => ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(label, style: TextStyle(color: color)),
+        onTap: () => Navigator.pop(ctx, value),
+      );
+  List<Widget> options(BuildContext ctx) => [
+        option(ctx, Icons.image_outlined, 'Choose a new picture', 'pick'),
+        option(ctx, Icons.delete_outline_rounded, 'Remove picture', 'remove', color: kDanger),
+      ];
+  final choice = wide
+      ? await showDialog<String>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: const Text('Profile picture'),
+            children: options(ctx),
+          ),
+        )
+      : await showModalBottomSheet<String>(
+          context: context,
+          useSafeArea: true,
+          builder: (ctx) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Profile picture', style: T.titleM.copyWith(fontSize: 20))),
+              ),
+              ...options(ctx),
+            ]),
+          ),
+        );
+  if (choice == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String s) => messenger?.showSnackBar(SnackBar(content: Text(s)));
+  try {
+    if (choice == 'remove') {
+      await api.removeUserImage();
+      avatarVersion.value++;
+      say('Picture removed');
+      return;
+    }
+    // compression makes phones hand over a JPEG, never HEIC (Jellyfin can't show HEIC)
+    final file = await FilePicker.pickFile(
+        dialogTitle: 'Choose a profile picture', type: FileType.image, compressionQuality: 90);
+    if (file == null) return;
+    final bytes = await file.xFile.readAsBytes();
+    if (bytes.length > 10 * 1024 * 1024) {
+      say('That picture is over 10 MB. Choose a smaller one.');
+      return;
+    }
+    final mime = imageMime(bytes);
+    if (mime == null) {
+      say('Choose a JPEG, PNG, WebP or GIF picture.');
+      return;
+    }
+    await api.setUserImage(bytes, mime);
+    avatarVersion.value++;
+    say('Picture updated');
+  } catch (e) {
+    say(friendlyError(e));
+  }
+}
+
+/// The picture's type from its first bytes (a file name can lie); null when it isn't one Jellyfin takes.
+String? imageMime(List<int> b) {
+  bool starts(List<int> sig) => b.length >= sig.length && Iterable.generate(sig.length).every((i) => b[i] == sig[i]);
+  if (starts([0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+  if (starts([0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+  if (starts([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+  if (b.length >= 12 && starts([0x52, 0x49, 0x46, 0x46]) && String.fromCharCodes(b.sublist(8, 12)) == 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
+}
+
+// A main page (History, Leaderboard) opened on its own, with a back button over it.
 class SubPage extends StatelessWidget {
   final Widget child;
   const SubPage({super.key, required this.child});

@@ -78,8 +78,10 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
 - **Large (1280 and wider):** 232 px sidebar with the same destinations and labels, then a Libraries
   group listing each library.
 - **Avatar:** a circle top right of Home shows the Jellyfin user image, or the first letter of the user
-  name when there is none. Tapping it opens Settings. Changing the image is not offered: the API
-  client has no upload call, so it is changed in Jellyfin itself.
+  name when there is none. Tapping it opens Settings. In Settings, the avatar and Account >
+  Profile picture let you choose a new picture (JPEG, PNG, WebP or GIF, up to 10 MB) or remove it;
+  it is saved on the Jellyfin server (`POST /UserImage`, with `/Users/{id}/Images/Primary` as the
+  fallback for older servers).
 - Inner pages use a transparent top bar with a 44 px back button.
 
 ## Buttons, dialogs, sheets
