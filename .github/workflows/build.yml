@@ -88,8 +88,28 @@ jobs:
           name: windows-installer
           path: dist/PR1ME-Setup-*.exe
 
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.2'
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA (signed on the phone's side by Sideloadly / AltStore)
+        run: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "PR1ME-${{ github.ref_name }}-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-release
+          path: PR1ME-*.ipa
+
   publish-release:
-    needs: [build-windows, build-android, build-installer]
+    needs: [build-windows, build-android, build-installer, build-ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,6 +122,7 @@ jobs:
             release_assets/**/*.zip
             release_assets/**/*.apk
             release_assets/**/*.exe
+            release_assets/**/*.ipa
           # A draft until someone has played it on a real phone and PC; publish it by hand.
           draft: true
           body_path: ${{ github.workspace }}/RELEASE_NOTES.md
