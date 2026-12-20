@@ -72,19 +72,16 @@ class _SeerrCardState extends State<SeerrCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnimatedScale(
-                scale: _hover ? 1.04 : 1.0,
-                duration: const Duration(milliseconds: 150),
+                scale: _hover && !Motion.reduced(context) ? 1.03 : 1.0,
+                duration: Motion.standard,
                 child: AspectRatio(
                   aspectRatio: 2 / 3,
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: _hover
-                          ? [BoxShadow(color: kAccent.withAlpha(90), blurRadius: 18)]
-                          : const [],
+                      borderRadius: BorderRadius.circular(kRadiusArt),
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(kRadiusArt),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -97,7 +94,7 @@ class _SeerrCardState extends State<SeerrCard> {
                           else
                             const Center(
                                 child: Icon(Icons.movie_outlined,
-                                    color: Colors.white24, size: 36)),
+                                    color: kText3, size: 32)),
                           if (st != null)
                             Positioned(
                                 top: 6, left: 6, child: statusChip(st.label, st.color, solid: true)),
@@ -111,13 +108,13 @@ class _SeerrCardState extends State<SeerrCard> {
               Text(it.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  style: T.label),
               Text(
                 [if (it.year != null) '${it.year}', it.mediaType == 'tv' ? 'Series' : 'Movie']
                     .join('  ·  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white54, fontSize: 12),
+                style: const TextStyle(color: kText3, fontSize: 12),
               ),
             ],
           ),
@@ -202,7 +199,7 @@ class _SeerrRowState extends State<SeerrRow> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Text('${snap.error}'.replaceFirst('Exception: ', ''),
-                  style: const TextStyle(color: Colors.white54)),
+                  style: const TextStyle(color: kText3)),
             ),
           ]);
         }
@@ -384,7 +381,7 @@ class _SeerrDetailState extends State<_SeerrDetail> {
                     Text(it.title,
                         style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
-                    Text(meta, style: const TextStyle(color: Colors.white60)),
+                    Text(meta, style: const TextStyle(color: kText2)),
                     if (st != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
@@ -400,7 +397,7 @@ class _SeerrDetailState extends State<_SeerrDetail> {
                     const SizedBox(height: 14),
                     Text(
                       (it.overview ?? '').isEmpty ? 'No description available.' : it.overview!,
-                      style: const TextStyle(height: 1.5, color: Colors.white70),
+                      style: const TextStyle(height: 1.5, color: kText2),
                     ),
                     if (it.mediaType == 'tv' && it.seasons.isNotEmpty && !blocked) ...[
                       const SizedBox(height: 18),
@@ -468,7 +465,7 @@ class _SeerrDetailState extends State<_SeerrDetail> {
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
                             child: Text('Already requested',
-                                style: TextStyle(color: Colors.white54)),
+                                style: TextStyle(color: kText3)),
                           ),
                       ],
                     ),
@@ -504,7 +501,7 @@ Future<void> showSeerrServerDialog(BuildContext context) async {
               const Text(
                 'Saved on your Jellyfin server, so everyone who signs in to PR1ME gets Requests automatically. '
                 'Each person is signed in to Seerr with their own Jellyfin account. No API key is shared.',
-                style: TextStyle(color: Colors.white60, height: 1.4, fontSize: 13),
+                style: TextStyle(color: kText2, height: 1.4, fontSize: 13),
               ),
               const SizedBox(height: 14),
               TextField(

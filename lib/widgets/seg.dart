@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../theme.dart';
 
 /// A small "pick one" control: a row of options in a rounded pill.
 class Seg<T> extends StatelessWidget {
@@ -12,8 +16,8 @@ class Seg<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Colors.white10,
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(kRadiusControl),
       ),
       child: Wrap(
         spacing: 2,
@@ -26,18 +30,18 @@ class Seg<T> extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
+                  duration: Motion.micro,
                   constraints: const BoxConstraints(minWidth: 44),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: v == value ? Colors.white24 : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
+                    color: v == value ? Colors.white.withValues(alpha: 0.16) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(math.max(0, kRadiusControl - 3)),
                   ),
                   child: DefaultTextStyle.merge(
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: v == value ? Colors.white : Colors.white70,
+                      color: v == value ? kText1 : kText2,
                     ),
                     child: child,
                   ),

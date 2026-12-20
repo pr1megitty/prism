@@ -85,31 +85,16 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _header(String title, int count) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 22, 24, 10),
+        padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 12),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
-            Container(
-              width: 4,
-              height: 18,
-              decoration: BoxDecoration(
-                color: kAccent,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(title, style: T.section),
             const SizedBox(width: 8),
-            Text('$count', style: const TextStyle(color: Colors.white38, fontSize: 14)),
+            Text('$count', style: T.caption.copyWith(fontSize: 14)),
           ],
         ),
-      );
-
-  SliverGridDelegateWithMaxCrossAxisExtent get _grid =>
-      const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 170,
-        childAspectRatio: 0.55,
-        crossAxisSpacing: 14,
-        mainAxisSpacing: 14,
       );
 
   List<Widget> _section(String title, List<Item> items) {
@@ -117,11 +102,12 @@ class _SearchScreenState extends State<SearchScreen> {
     return [
       SliverToBoxAdapter(child: _header(title, items.length)),
       SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: EdgeInsets.symmetric(horizontal: gutter(context)),
         sliver: SliverGrid(
-          gridDelegate: _grid,
+          gridDelegate: posterGrid(context),
           delegate: SliverChildBuilderDelegate(
-            (_, i) => PosterCard(item: items[i], width: 170, showType: true),
+            (_, i) => LayoutBuilder(
+                builder: (_, c) => PosterCard(item: items[i], width: c.maxWidth, showType: true)),
             childCount: items.length,
           ),
         ),
@@ -130,19 +116,25 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _body() {
-    if (_error != null) return Center(child: Text(_error!));
+    if (_error != null) {
+      return EmptyState(icon: Icons.cloud_off_rounded, title: 'Search didn’t work', message: friendlyError(_error!));
+    }
     final r = _results;
     if (r == null) {
-      return const Center(
-        child: Text('Search your movies, shows and collections',
-            style: TextStyle(color: Colors.white38)),
+      return EmptyState(
+        icon: Icons.search_rounded,
+        title: 'Find something to watch',
+        message: seerr.connected
+            ? 'Search your movies, shows and collections, and request what’s missing.'
+            : 'Search your movies, shows and collections.',
       );
     }
     final movies = r.where((i) => i.type == 'Movie').toList();
     final series = r.where((i) => i.type == 'Series').toList();
     final sets = r.where((i) => i.type == 'BoxSet').toList();
     if (r.isEmpty && _episodes.isEmpty && _seerr.isEmpty && !_loading) {
-      return const Center(child: Text('No results', style: TextStyle(color: Colors.white38)));
+      return EmptyState(
+          icon: Icons.search_off_rounded, title: 'No results', message: 'Nothing matches “${_c.text.trim()}”.');
     }
     return CustomScrollView(
       slivers: [
@@ -156,14 +148,14 @@ class _SearchScreenState extends State<SearchScreen> {
               (_, i) {
                 final e = _episodes[i];
                 return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+                  contentPadding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 4),
                   onTap: () => openItem(context, e),
                   leading: SizedBox(
                     width: 130,
                     child: AspectRatio(
                       aspectRatio: 16 / 9,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(kRadiusArt),
                         child: e.hasPrimary
                             ? Image.network(api.imageUrl(e.id, h: 240), fit: BoxFit.cover)
                             : Container(color: Colors.white10),
@@ -181,35 +173,27 @@ class _SearchScreenState extends State<SearchScreen> {
         if (_seerr.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 26, 24, 4),
+              padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Container(
-                      width: 4,
-                      height: 18,
-                      decoration: BoxDecoration(color: const Color(0xFFC4B5FD), borderRadius: BorderRadius.circular(2)),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text('Discover on Seerr', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  ]),
+                  Text('Discover on Seerr', style: T.section),
                   if (r.isEmpty && _episodes.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text('Not in your library yet. Tap a title to request it.',
-                          style: TextStyle(color: Colors.white54, fontSize: 13)),
+                          style: TextStyle(color: kText3, fontSize: 13)),
                     ),
                 ],
               ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+            padding: EdgeInsets.fromLTRB(gutter(context), 10, gutter(context), 0),
             sliver: SliverGrid(
-              gridDelegate: _grid,
+              gridDelegate: posterGrid(context),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => SeerrCard(item: _seerr[i], width: 170),
+                (_, i) => LayoutBuilder(builder: (_, c) => SeerrCard(item: _seerr[i], width: c.maxWidth)),
                 childCount: _seerr.length,
               ),
             ),

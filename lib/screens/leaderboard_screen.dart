@@ -181,7 +181,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
               style: TextStyle(
                   fontWeight: FontWeight.w700, fontSize: rank == 1 ? 15 : 13, color: me ? kAccent : Colors.white)),
           Text('${_hm(u)} ${_pad(_secs(u).floor() % 60)}s',
-              style: const TextStyle(fontSize: 12, color: Colors.white70, fontFeatures: [FontFeature.tabularFigures()])),
+              style: const TextStyle(fontSize: 12, color: kText2, fontFeatures: [FontFeature.tabularFigures()])),
           const SizedBox(height: 6),
           Container(
             height: plinth,
@@ -218,10 +218,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     Widget? sub;
     if (me && rank == null) {
       sub = Text(meData['hidden'] == true ? 'Hidden from the leaderboard' : 'Watch something to join the board',
-          style: const TextStyle(fontSize: 12, color: Colors.white60));
+          style: const TextStyle(fontSize: 12, color: kText2));
     } else if (me && (rank as num) > 5 && meData['gap'] != null) {
       sub = Text('${_gap(meData)} behind #${(meData['gap'] as Map)['rank']}',
-          style: const TextStyle(fontSize: 12, color: Colors.white60));
+          style: const TextStyle(fontSize: 12, color: kText2));
     } else if (top != null) {
       final f = (_secs(u) / _secs(top).clamp(1, double.infinity)).clamp(0.02, 1.0);
       sub = Padding(
@@ -246,7 +246,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             width: 26,
             child: Text(rank == null ? '–' : '$rank',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w800, color: me ? kAccent : Colors.white60)),
+                style: TextStyle(fontWeight: FontWeight.w800, color: me ? kAccent : kText2)),
           ),
           const SizedBox(width: 8),
           _avatar(u, 34, me: me),
@@ -276,9 +276,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.emoji_events_outlined, size: 48, color: Colors.white38),
+            const Icon(Icons.emoji_events_outlined, size: 48, color: kText3),
             const SizedBox(height: 12),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
+            Text(text, textAlign: TextAlign.center, style: const TextStyle(color: kText2, height: 1.5)),
             if (retry) ...[const SizedBox(height: 12), TextButton(onPressed: _load, child: const Text('Try again'))],
           ]),
         ),
@@ -322,10 +322,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         _live(),
                         const SizedBox(width: 6),
                         Text(d['showLive'] == true ? 'Live · ${d['watchingNow'] ?? 0} watching now' : 'Live',
-                            style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                            style: const TextStyle(fontSize: 12, color: kText2)),
                       ]),
                       Text('Resets in ${_countdown(resetsIn)}',
-                          style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                          style: const TextStyle(fontSize: 12, color: kText2)),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -361,7 +361,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     if (top.isNotEmpty)
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
-                        child: Text('···', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38)),
+                        child: Text('···', textAlign: TextAlign.center, style: TextStyle(color: kText3)),
                       ),
                     _row(me, me: true),
                   ],
@@ -380,7 +380,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                               TextSpan(text: '${champ['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                               TextSpan(text: ' · ${leaderDur((champ['seconds'] as num?) ?? 0)}'),
                             ]),
-                            style: const TextStyle(fontSize: 12, color: Colors.white60),
+                            style: const TextStyle(fontSize: 12, color: kText2),
                           ),
                         ),
                       ],

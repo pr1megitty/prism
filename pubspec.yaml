@@ -16,6 +16,7 @@ dependencies:
   shared_preferences: ^2.3.2
   window_manager: ^0.7.2
   ffi: ^2.1.0
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:
@@ -25,3 +26,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+  # Open Font License: assets/fonts/OFL-*.txt
+  fonts:
+    - family: Archivo
+      fonts:
+        - asset: assets/fonts/Archivo-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf

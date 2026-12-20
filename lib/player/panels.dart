@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,11 +25,11 @@ class PanelShell extends StatelessWidget {
       child: SizedBox(
         width: width,
         child: Material(
-          color: const Color(0xF2141720),
+          color: kSurface.withValues(alpha: 0.97),
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: const BorderSide(color: Colors.white10),
+            borderRadius: BorderRadius.circular(kRadius),
+            side: const BorderSide(color: kLine),
           ),
           child: child,
         ),
@@ -61,10 +60,10 @@ Widget _navRow(String label, String value, VoidCallback onTap, {bool dense = fal
                 child: Text(value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, color: Colors.white54)),
+                    style: const TextStyle(fontSize: 15, color: kText3)),
               ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, size: 20, color: Colors.white54),
+            const Icon(Icons.chevron_right, size: 20, color: kText3),
           ],
         ),
       ),
@@ -82,7 +81,7 @@ Widget _checkRow(String label, bool selected, VoidCallback? onTap, {bool dense =
               child: Text(label,
                   style: TextStyle(
                       fontSize: 15,
-                      color: onTap == null ? Colors.white38 : null,
+                      color: onTap == null ? kText3 : null,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
             ),
           ],
@@ -260,7 +259,7 @@ class _TracksPanelState extends State<TracksPanel> {
         padding: const EdgeInsets.only(bottom: 12),
         child: Row(
           children: [
-            Expanded(child: Text(label, style: const TextStyle(color: Colors.white70))),
+            Expanded(child: Text(label, style: const TextStyle(color: kText2))),
             control,
           ],
         ),
@@ -308,7 +307,7 @@ class _TracksPanelState extends State<TracksPanel> {
                 ? 'Positive plays the sound later, negative earlier.'
                 : 'Positive shows the subtitles later, negative earlier.',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white38, fontSize: 12),
+            style: const TextStyle(color: kText3, fontSize: 12),
           ),
         ),
         TextButton(onPressed: d == 0 ? null : () => _setDelay(0), child: const Text('Reset')),
@@ -327,9 +326,9 @@ class _TracksPanelState extends State<TracksPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _labeled('Size', Text(_sizeName, style: const TextStyle(color: Colors.white70))),
+              _labeled('Size', Text(_sizeName, style: const TextStyle(color: kText2))),
               sizeSlider(_style, _setStyle),
-              _labeled('Height', Text(liftLabel(_style), style: const TextStyle(color: Colors.white70))),
+              _labeled('Height', Text(liftLabel(_style), style: const TextStyle(color: kText2))),
               liftSlider(_style, _setStyle),
               _labeled(
                 'Dark background',
@@ -339,7 +338,7 @@ class _TracksPanelState extends State<TracksPanel> {
                 ),
               ),
               const Text('More options in Settings > Subtitle appearance',
-                  style: TextStyle(color: Colors.white38, fontSize: 12)),
+                  style: TextStyle(color: kText3, fontSize: 12)),
             ],
           ),
         ),
@@ -405,7 +404,7 @@ class _TracksPanelState extends State<TracksPanel> {
                 if (entries.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(20),
-                    child: Text('Nothing here', style: TextStyle(color: Colors.white54)),
+                    child: Text('Nothing here', style: TextStyle(color: kText3)),
                   ),
                 for (final e in entries) _checkRow(e.label, e.id == curId, e.pick, dense: true),
               ],
@@ -523,18 +522,18 @@ class _SettingsPanelState extends State<SettingsPanel> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               const Text('No transcoding. The server sends the file as it is.',
-                  style: TextStyle(color: Colors.white54, fontSize: 13)),
+                  style: TextStyle(color: kText3, fontSize: 13)),
               if (widget.videoInfo.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text(widget.videoInfo, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                Text(widget.videoInfo, style: const TextStyle(color: kText2, fontSize: 13)),
               ],
               if (widget.decodeInfo.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(widget.decodeInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                Text(widget.decodeInfo, style: const TextStyle(color: kText3, fontSize: 12)),
               ],
               if (widget.displayInfo.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(widget.displayInfo, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                Text(widget.displayInfo, style: const TextStyle(color: kText3, fontSize: 12)),
               ],
             ],
           ),
@@ -672,7 +671,7 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   child: Material(
                     color: cur ? Colors.white12 : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(kRadiusControl),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: cur ? null : () => widget.onPick(e),
@@ -722,13 +721,13 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
                                         : (e.runtimeTicks != null ? fmtRuntime(e.runtime) : ''),
                                     style: TextStyle(
                                         fontSize: 12,
-                                        color: cur ? const Color(0xFF5EE6D8) : Colors.white54),
+                                        color: cur ? kAccentText : kText3),
                                   ),
                                 ],
                               ),
                             ),
                             if (e.played && !cur)
-                              const Icon(Icons.check_circle, size: 18, color: Colors.white38),
+                              const Icon(Icons.check_circle, size: 18, color: kText3),
                           ],
                         ),
                       ),

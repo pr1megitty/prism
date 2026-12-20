@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
@@ -60,7 +61,9 @@ class PosterCard extends StatefulWidget {
 }
 
 class _PosterCardState extends State<PosterCard> {
-  bool _hover = false;
+  bool _hover = false, _focus = false, _down = false;
+
+  void _open() => openItem(context, widget.item);
 
   @override
   Widget build(BuildContext context) {
@@ -69,100 +72,170 @@ class _PosterCardState extends State<PosterCard> {
     final w = wide ? widget.width * 1.75 : widget.width;
     // a movie shown wide uses its backdrop when it has one, not a cropped poster
     final backdrop = !item.isWide && wide ? item.backdropOwnerId : null;
+    final still = Motion.reduced(context);
+    final lift = _down ? 0.98 : (_hover || _focus) && !still ? 1.03 : 1.0;
+    final left = item.progress != null && item.runtime > Duration.zero
+        ? item.runtime - item.resumePosition
+        : null;
+    final second = widget.showType
+        ? [if (item.year != null) '${item.year}', item.typeLabel].join(' · ')
+        : left != null && left > const Duration(minutes: 1)
+            ? ['${fmtRuntime(left)} left', if (item.subtitle.isNotEmpty) item.subtitle].join(' · ')
+            : item.subtitle;
     return SizedBox(
       width: w,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
+        actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => _open())},
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => openItem(context, item),
+          onTap: _open,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
           onLongPress: widget.onLongPress,
           onSecondaryTap: widget.onLongPress,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedScale(
-                scale: _hover ? 1.04 : 1.0,
-                duration: const Duration(milliseconds: 150),
-                child: AspectRatio(
-                  aspectRatio: wide ? 16 / 9 : 2 / 3,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(kRadius * 0.75),
-                      boxShadow: _hover
-                          ? [BoxShadow(color: kAccent.withAlpha(90), blurRadius: 18)]
-                          : const [],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(kRadius * 0.75),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Container(color: kSurface),
-                          if (backdrop != null || item.hasPrimary)
-                            Image.network(
-                              backdrop != null
-                                  ? api.imageUrl(backdrop, type: 'Backdrop', h: 300)
-                                  : api.imageUrl(item.id),
-                              fit: BoxFit.cover,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, __, ___) => const SizedBox(),
-                            )
-                          else
-                            const Center(
-                                child: Icon(Icons.movie_outlined, color: Colors.white24, size: 36)),
-                          if (_hover && item.isPlayable)
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: const BoxDecoration(
-                                    color: Colors.black54, shape: BoxShape.circle),
-                                child: const Icon(Icons.play_arrow_rounded, size: 34),
-                              ),
-                            ),
-                          if (item.played)
-                            Align(
-                              alignment: Alignment.topRight,
-                              child: Container(
-                                margin: const EdgeInsets.all(6),
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                    color: kAccent, shape: BoxShape.circle),
-                                child: const Icon(Icons.check, size: 12),
-                              ),
-                            ),
-                          if (item.progress != null)
-                            Align(
-                              alignment: Alignment.bottomCenter,
-                              child: LinearProgressIndicator(value: item.progress, minHeight: 4),
-                            ),
-                        ],
+          child: Semantics(
+            button: true,
+            label: item.name,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AnimatedScale(
+                  scale: lift,
+                  duration: Motion.standard,
+                  curve: Motion.curve,
+                  child: AspectRatio(
+                    aspectRatio: wide ? 16 / 9 : 2 / 3,
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(kRadiusArt + 3),
+                        border: _focus ? Border.all(color: kText1, width: 2) : null,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(_focus ? 3 : 0),
+                        child: _art(item, backdrop),
                       ),
                     ),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label),
+                if (second.isNotEmpty)
+                  Text(second, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.caption),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _art(Item item, String? backdrop) => ClipRRect(
+        borderRadius: BorderRadius.circular(kRadiusArt),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: kSurface),
+            if (backdrop != null || item.hasPrimary)
+              Image.network(
+                backdrop != null
+                    ? api.imageUrl(backdrop, type: 'Backdrop', h: 300)
+                    : api.imageUrl(item.id),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => const SizedBox(),
+              )
+            else
+              const Center(child: Icon(Icons.movie_outlined, color: kText3, size: 32)),
+            // 1 px inner highlight so dark artwork doesn't melt into the page
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(kRadiusArt),
+                border: Border.all(color: kLine),
               ),
-              const SizedBox(height: 8),
-              Text(item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              if (widget.showType || item.subtitle.isNotEmpty)
-                Text(
-                    widget.showType
-                        ? [if (item.year != null) '${item.year}', item.typeLabel].join('  ·  ')
-                        : item.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            ),
+            if (item.played)
+              Align(
+                alignment: Alignment.topRight,
+                child: Container(
+                  margin: const EdgeInsets.all(6),
+                  width: 18,
+                  height: 18,
+                  decoration: const BoxDecoration(color: Color(0xBF09090C), shape: BoxShape.circle),
+                  child: const Icon(Icons.check_rounded, size: 12, color: kText1),
+                ),
+              ),
+            if (item.progress != null)
+              Positioned(
+                left: 6,
+                right: 6,
+                bottom: 6,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(value: item.progress, minHeight: 3),
+                ),
+              ),
+          ],
+        ),
+      );
+}
+
+/// A centred message for empty results and errors, with an optional action.
+class EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 40, color: kText3),
+              const SizedBox(height: 16),
+              Text(title, textAlign: TextAlign.center, style: T.section),
+              if (message != null) ...[
+                const SizedBox(height: 8),
+                Text(message!, textAlign: TextAlign.center, style: T.body.copyWith(fontSize: 14)),
+              ],
+              if (onAction != null) ...[
+                const SizedBox(height: 20),
+                OutlinedButton(onPressed: onAction, child: Text(actionLabel ?? 'Try again')),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// Turns an exception into a sentence for people.
+String friendlyError(Object e) {
+  final s = '$e'.replaceFirst('Exception: ', '');
+  if (s.contains('SocketException') || s.contains('ClientException') || s.contains('TimeoutException')) {
+    return "Can't reach the server. Check the connection and try again.";
+  }
+  return s;
 }
 
 class ItemRow extends StatefulWidget {
@@ -204,55 +277,55 @@ class _ItemRowState extends State<ItemRow> {
   }
 
   Future<void> _confirmRemove(Item it) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kSurface,
-        title: const Text('Remove from Continue watching?'),
-        content: Text(
-          '"${it.type == 'Episode' ? (it.seriesName ?? it.name) : it.name}" will leave this row. '
+    final ok = await confirmAction(
+      context,
+      title: 'Remove from Continue watching?',
+      message: '"${it.type == 'Episode' ? (it.seriesName ?? it.name) : it.name}" will leave this row. '
           'It stays in your watch history.',
-          style: const TextStyle(color: Colors.white70, height: 1.4),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
-        ],
-      ),
+      confirm: 'Remove',
+      destructive: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     try {
       await api.removeFromResume(it.id);
       libraryChanged.value++;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(friendlyError(e))));
       }
     }
   }
 
   Widget _title() => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 6),
-        child: Text(widget.title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 4),
+        child: Text(widget.title, style: T.section),
       );
 
+  /// Desktop arrows sit at the row edges over a fade into the page.
   Widget _arrow(bool left) => Positioned(
         top: 0,
         bottom: 0,
-        left: left ? 6 : null,
-        right: left ? null : 6,
-        child: Center(
-          child: AnimatedOpacity(
-            opacity: _hover ? 1 : 0,
-            duration: const Duration(milliseconds: 150),
-            child: IgnorePointer(
-              ignoring: !_hover,
-              child: IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: Colors.black87),
+        left: left ? 0 : null,
+        right: left ? null : 0,
+        child: AnimatedOpacity(
+          opacity: _hover ? 1 : 0,
+          duration: Motion.standard,
+          child: IgnorePointer(
+            ignoring: !_hover,
+            child: Container(
+              width: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: left ? Alignment.centerLeft : Alignment.centerRight,
+                  end: left ? Alignment.centerRight : Alignment.centerLeft,
+                  colors: [kBg.withValues(alpha: 0.9), kBg.withValues(alpha: 0)],
+                ),
+              ),
+              child: IconButton(
+                tooltip: left ? 'Back' : 'More',
                 onPressed: () => _scrollBy(left ? -1 : 1),
-                icon: Icon(left ? Icons.chevron_left : Icons.chevron_right),
+                icon: Icon(left ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: 30),
               ),
             ),
           ),
@@ -261,27 +334,25 @@ class _ItemRowState extends State<ItemRow> {
 
   /// Exactly what a card needs: picture, gap, title and one line under it, list padding.
   double _rowHeight(bool wide) {
-    final cw = 130 * phoneScale(context);
+    final cw = posterWidth(context);
     final ts = MediaQuery.textScalerOf(context);
     final pic = wide ? cw * 1.75 * 9 / 16 : cw * 1.5;
-    return pic + 8 + (ts.scale(13) + ts.scale(12)) * 1.4 + 16;
+    return pic + 8 + (ts.scale(13) + ts.scale(12)) * 1.45 + 20;
   }
 
   Widget _skeleton() {
-    final k = phoneScale(context);
-    final h = (widget.wide ? 190.0 : 270.0) * k;
-    final cw = (widget.wide ? 227.0 : 130.0) * k;
-    final ch = (widget.wide ? 128.0 : 195.0) * k;
+    final cw = posterWidth(context) * (widget.wide ? 1.75 : 1);
+    final ch = widget.wide ? cw * 9 / 16 : cw * 1.5;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _title(),
         SizedBox(
-          height: h,
+          height: _rowHeight(widget.wide),
           child: ListView.separated(
             physics: const NeverScrollableScrollPhysics(),
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
             itemCount: 8,
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (_, __) => Align(
@@ -289,8 +360,7 @@ class _ItemRowState extends State<ItemRow> {
               child: Container(
                 width: cw,
                 height: ch,
-                decoration: BoxDecoration(
-                    color: kSurface, borderRadius: BorderRadius.circular(kRadius * 0.75)),
+                decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(kRadiusArt)),
               ),
             ),
           ),
@@ -321,19 +391,20 @@ class _ItemRowState extends State<ItemRow> {
                   children: [
                     ListView.separated(
                       controller: _sc,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                      // vertical room so the 1.03 focus scale and outline aren't clipped
+                      padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
+                      clipBehavior: Clip.none,
                       scrollDirection: Axis.horizontal,
                       itemCount: items.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
                       itemBuilder: (_, i) => PosterCard(
                         item: items[i],
                         forceWide: widget.wide,
-                        width: 130 * phoneScale(context),
+                        width: posterWidth(context),
                         onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
                       ),
                     ),
-                    _arrow(true),
-                    _arrow(false),
+                    if (isWide(context)) ...[_arrow(true), _arrow(false)],
                   ],
                 ),
               ),
@@ -343,4 +414,245 @@ class _ItemRowState extends State<ItemRow> {
       },
     );
   }
+}
+
+/// Asks before an action: a bottom sheet on phones and tablets, a dialog from 800 px.
+Future<bool> confirmAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirm,
+  bool destructive = false,
+}) async {
+  final confirmBtn = (BuildContext ctx) => destructive
+      ? TextButton(
+          style: TextButton.styleFrom(foregroundColor: kDanger),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirm))
+      : FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(confirm));
+  if (isWide(context)) {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          confirmBtn(ctx),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    useSafeArea: true,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: T.titleM.copyWith(fontSize: 20)),
+          const SizedBox(height: 8),
+          Text(message, style: T.body),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(
+                child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel'))),
+            const SizedBox(width: 12),
+            Expanded(child: confirmBtn(ctx)),
+          ]),
+        ],
+      ),
+    ),
+  );
+  return ok == true;
+}
+
+/// Bumped when the profile picture changes, so every avatar loads the new one.
+final ValueNotifier<int> avatarVersion = ValueNotifier<int>(0);
+
+/// The signed-in user's Jellyfin picture in a circle, or the first letter of the name without one.
+class UserAvatar extends StatelessWidget {
+  final double size;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  const UserAvatar({super.key, this.size = 34, this.onTap, this.tooltip});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (api.userName ?? '').trim();
+    final initial = Container(
+      color: kSurface3,
+      alignment: Alignment.center,
+      child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+          style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: kText1)),
+    );
+    final circle = ValueListenableBuilder<int>(
+      valueListenable: avatarVersion,
+      builder: (_, v, __) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+        child: ClipOval(
+          child: api.userId == null
+              ? initial
+              : Image.network(
+                  // &v= skips the cached copy after a change
+                  '${api.userImageUrl(api.userId!, h: (size * 3).round())}&v=$v',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => initial,
+                ),
+        ),
+      ),
+    );
+    if (onTap == null) return circle;
+    final tip = tooltip ?? (name.isEmpty ? 'Settings' : '$name · Settings');
+    return Tooltip(
+      message: tip,
+      child: Semantics(
+        button: true,
+        label: tip,
+        excludeSemantics: true,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 24,
+          // 44 dp target around the visible circle
+          child: Padding(padding: EdgeInsets.all((44 - size).clamp(0, 22) / 2), child: circle),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lets the user pick a new profile picture, or remove it, and saves it on the Jellyfin server.
+Future<void> changeAvatar(BuildContext context) async {
+  final wide = isWide(context);
+  Widget option(BuildContext ctx, IconData icon, String label, String value, {Color? color}) => ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(label, style: TextStyle(color: color)),
+        onTap: () => Navigator.pop(ctx, value),
+      );
+  List<Widget> options(BuildContext ctx) => [
+        option(ctx, Icons.image_outlined, 'Choose a new picture', 'pick'),
+        option(ctx, Icons.delete_outline_rounded, 'Remove picture', 'remove', color: kDanger),
+      ];
+  final choice = wide
+      ? await showDialog<String>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: const Text('Profile picture'),
+            children: options(ctx),
+          ),
+        )
+      : await showModalBottomSheet<String>(
+          context: context,
+          useSafeArea: true,
+          builder: (ctx) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Profile picture', style: T.titleM.copyWith(fontSize: 20))),
+              ),
+              ...options(ctx),
+            ]),
+          ),
+        );
+  if (choice == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String s) => messenger?.showSnackBar(SnackBar(content: Text(s)));
+  try {
+    if (choice == 'remove') {
+      await api.removeUserImage();
+      avatarVersion.value++;
+      say('Picture removed');
+      return;
+    }
+    // compression makes phones hand over a JPEG, never HEIC (Jellyfin can't show HEIC)
+    final file = await FilePicker.pickFile(
+        dialogTitle: 'Choose a profile picture', type: FileType.image, compressionQuality: 90);
+    if (file == null) return;
+    final bytes = await file.xFile.readAsBytes();
+    if (bytes.length > 10 * 1024 * 1024) {
+      say('That picture is over 10 MB. Choose a smaller one.');
+      return;
+    }
+    final mime = imageMime(bytes);
+    if (mime == null) {
+      say('Choose a JPEG, PNG, WebP or GIF picture.');
+      return;
+    }
+    await api.setUserImage(bytes, mime);
+    avatarVersion.value++;
+    say('Picture updated');
+  } catch (e) {
+    say(friendlyError(e));
+  }
+}
+
+/// The picture's type from its first bytes (a file name can lie); null when it isn't one Jellyfin takes.
+String? imageMime(List<int> b) {
+  bool starts(List<int> sig) => b.length >= sig.length && Iterable.generate(sig.length).every((i) => b[i] == sig[i]);
+  if (starts([0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+  if (starts([0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+  if (starts([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+  if (b.length >= 12 && starts([0x52, 0x49, 0x46, 0x46]) && String.fromCharCodes(b.sublist(8, 12)) == 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
+}
+
+// A main page (History, Leaderboard) opened on its own, with a back button over it.
+class SubPage extends StatelessWidget {
+  final Widget child;
+  const SubPage({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: pageBackground(),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(backgroundColor: Colors.transparent, toolbarHeight: 48),
+        body: child,
+      ),
+    );
+  }
+}
+
+/// The top bar of pages that open over artwork: transparent, with a 44 px back button on a dark disc.
+PreferredSizeWidget overlayBar(BuildContext context) => AppBar(
+      backgroundColor: Colors.transparent,
+      automaticallyImplyLeading: false,
+      leading: Navigator.canPop(context)
+          ? Center(
+              child: IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded),
+                style: IconButton.styleFrom(
+                  backgroundColor: kBg.withValues(alpha: 0.55),
+                  foregroundColor: kText1,
+                  fixedSize: const Size(44, 44),
+                ),
+              ),
+            )
+          : null,
+    );
+
+/// Grid of portrait posters: columns about 1.2 poster widths wide, each cell tall enough for
+/// the poster and its two text lines at the current text size.
+SliverGridDelegate posterGrid(BuildContext context) {
+  final max = posterWidth(context) * 1.2;
+  final ts = MediaQuery.textScalerOf(context);
+  return SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: max,
+    mainAxisExtent: max * 1.5 + 8 + (ts.scale(13) + ts.scale(12)) * 1.45 + 6,
+    crossAxisSpacing: 12,
+    mainAxisSpacing: 16,
+  );
 }

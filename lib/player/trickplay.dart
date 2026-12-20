@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../theme.dart';
 
 /// One seek-preview thumbnail, cut out of the server's tiled trickplay sheet.
 class TrickThumb extends StatelessWidget {
@@ -32,7 +33,7 @@ class TrickThumb extends StatelessWidget {
     final sheetH = trick.tileH * trick.thumbH * scale;
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(kRadiusArt),
       child: SizedBox(
         width: width,
         height: h,

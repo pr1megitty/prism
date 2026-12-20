@@ -142,7 +142,8 @@ class _ListScreenState extends State<ListScreen> {
           avatar: icon == null ? null : Icon(icon, size: 16),
           label: Text(label),
           onPressed: onTap,
-          side: active ? BorderSide(color: Theme.of(context).colorScheme.primary) : null,
+          backgroundColor: active ? kAccent.withValues(alpha: 0.22) : null,
+          side: BorderSide.none,
         ),
       );
 
@@ -151,7 +152,7 @@ class _ListScreenState extends State<ListScreen> {
       height: 46,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: EdgeInsets.symmetric(horizontal: gutter(context) - 4),
         children: [
           PopupMenuButton<String>(
             onSelected: (v) {
@@ -189,9 +190,8 @@ class _ListScreenState extends State<ListScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ActionChip(
-                avatar: const Icon(Icons.restart_alt, size: 16, color: Colors.white),
-                label: const Text('Reset', style: TextStyle(color: Colors.white)),
-                backgroundColor: Colors.red.shade700,
+                avatar: const Icon(Icons.restart_alt, size: 16, color: kText1),
+                label: const Text('Reset'),
                 side: BorderSide.none,
                 onPressed: _reset,
               ),
@@ -220,9 +220,9 @@ class _ListScreenState extends State<ListScreen> {
                     child: Text(
                       l,
                       style: TextStyle(
-                        fontSize: (box.maxHeight / letters.length * 0.62).clamp(8.0, 13.0),
+                        fontSize: (box.maxHeight / letters.length * 0.62).clamp(10.0, 13.0),
                         fontWeight: _letter == l ? FontWeight.w900 : FontWeight.w500,
-                        color: _letter == l ? primary : Colors.white60,
+                        color: _letter == l ? primary : kText2,
                       ),
                     ),
                   ),
@@ -248,7 +248,7 @@ class _ListScreenState extends State<ListScreen> {
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(kRadiusArt),
                   child: e.hasPrimary
                       ? Image.network(api.imageUrl(e.id, h: 240), fit: BoxFit.cover)
                       : Container(color: Colors.white10),
@@ -263,18 +263,14 @@ class _ListScreenState extends State<ListScreen> {
       );
 
   Widget _grid() {
-    final s = phoneScale(context);
     return GridView.builder(
       controller: _sc,
-      padding: const EdgeInsets.fromLTRB(12, 8, 4, 16),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 170 * s,
-        childAspectRatio: 0.55,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-      ),
+      padding: EdgeInsets.fromLTRB(gutter(context), 8, 4, 24),
+      gridDelegate: posterGrid(context),
       itemCount: _items.length,
-      itemBuilder: (_, i) => PosterCard(item: _items[i], width: 170 * s),
+      itemBuilder: (_, i) => LayoutBuilder(
+        builder: (_, c) => PosterCard(item: _items[i], width: c.maxWidth),
+      ),
     );
   }
 
@@ -284,16 +280,17 @@ class _ListScreenState extends State<ListScreen> {
     final episodes = _items.isNotEmpty && _items.first.type == 'Episode';
     Widget body;
     if (_error != null && _items.isEmpty) {
-      body = Center(child: Text('${_error}'));
+      body = EmptyState(
+          icon: Icons.cloud_off_rounded, title: 'This didn’t load', message: friendlyError(_error!), onAction: _reload);
     } else if (_items.isEmpty && _loading) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_items.isEmpty) {
-      body = Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Nothing here'),
-          if (_dirty)
-            TextButton(onPressed: _reset, child: const Text('Reset', style: TextStyle(color: Colors.redAccent))),
-        ]),
+      body = EmptyState(
+        icon: p == null ? Icons.favorite_border_rounded : Icons.movie_filter_outlined,
+        title: p == null ? 'No favourites yet' : 'Nothing here',
+        message: _dirty ? 'No titles match these filters.' : (p == null ? 'Tap the heart on any title to keep it here.' : null),
+        actionLabel: 'Reset filters',
+        onAction: _dirty ? _reset : null,
       );
     } else {
       body = episodes ? _episodes() : _grid();

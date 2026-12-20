@@ -7,7 +7,6 @@ import 'series_screen.dart';
 import '../player/labels.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
-import 'list_screen.dart';
 import 'player_screen.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -105,12 +104,12 @@ class _DetailScreenState extends State<DetailScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
         decoration: BoxDecoration(
           color: outlined ? null : Colors.white12,
-          border: outlined ? Border.all(color: Colors.white38) : null,
-          borderRadius: BorderRadius.circular(outlined ? 5 : 20),
+          border: outlined ? Border.all(color: kText3) : null,
+          borderRadius: BorderRadius.circular(outlined ? 3 : 20),
         ),
         child: Text(text,
             style: TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w600, color: color ?? Colors.white70)),
+                fontSize: 12.5, fontWeight: FontWeight.w600, color: color ?? kText2)),
       );
 
   Widget _meta() {
@@ -125,16 +124,16 @@ class _DetailScreenState extends State<DetailScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (item.year != null)
-          Text('${item.year}', style: const TextStyle(color: Colors.white70, fontSize: 15)),
+          Text('${item.year}', style: const TextStyle(color: kText2, fontSize: 15)),
         if (item.officialRating != null) _chip(item.officialRating!, outlined: true),
         if (item.runtimeTicks != null)
-          Text(fmtRuntime(item.runtime), style: const TextStyle(color: Colors.white70, fontSize: 15)),
+          Text(fmtRuntime(item.runtime), style: const TextStyle(color: kText2, fontSize: 15)),
         if (item.communityRating != null)
           Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFC857)),
             const SizedBox(width: 3),
             Text(item.communityRating!.toStringAsFixed(1),
-                style: const TextStyle(color: Colors.white70, fontSize: 15)),
+                style: const TextStyle(color: kText2, fontSize: 15)),
           ]),
         if (res.isNotEmpty) _chip(res),
         if (hdr) _chip(video.first.videoRange!),
@@ -154,27 +153,27 @@ class _DetailScreenState extends State<DetailScreen> {
           onPressed: () => _play(canResume ? resume : Duration.zero),
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(canResume ? 'Resume from ${fmt(resume)}' : 'Play'),
-          style: FilledButton.styleFrom(minimumSize: const Size(170, 50)),
+          style: FilledButton.styleFrom(minimumSize: const Size(170, 48)),
         ),
         if (canResume)
           OutlinedButton(
             onPressed: () => _play(Duration.zero),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(120, 50)),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(120, 48)),
             child: const Text('Start over'),
           ),
-        IconButton.outlined(
+        IconButton.filledTonal(
           tooltip: _played ? 'Mark as unwatched' : 'Mark as watched',
           onPressed: _togglePlayed,
           icon: Icon(_played ? Icons.check_circle : Icons.check_circle_outline,
-              color: _played ? kAccent : null),
-          style: IconButton.styleFrom(minimumSize: const Size(50, 50)),
+              color: _played ? kAccentText : null),
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48), backgroundColor: Colors.white.withValues(alpha: 0.12), foregroundColor: kText1),
         ),
-        IconButton.outlined(
+        IconButton.filledTonal(
           tooltip: _fav ? 'Remove from favourites' : 'Add to favourites',
           onPressed: _toggleFav,
           icon: Icon(_fav ? Icons.favorite : Icons.favorite_border,
-              color: _fav ? Colors.redAccent : null),
-          style: IconButton.styleFrom(minimumSize: const Size(50, 50)),
+              color: kText1),
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48), backgroundColor: Colors.white.withValues(alpha: 0.12), foregroundColor: kText1),
         ),
         if (item.type == 'Episode' && item.seriesId != null)
           TextButton.icon(
@@ -204,20 +203,17 @@ class _DetailScreenState extends State<DetailScreen> {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(kicker,
                 style: TextStyle(
-                    color: kAccent, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
+                    color: kAccentLight, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.66)),
           ),
         Text(item.name,
-            style: TextStyle(
-                fontSize: wide ? 40 : 28,
-                fontWeight: FontWeight.w800,
-                height: 1.1,
-                shadows: const [Shadow(color: Colors.black54, blurRadius: 12)])),
+            style: display(wide ? 48 : 34, weight: 780, width: 80, height: 1.0)
+                .copyWith(shadows: const [Shadow(color: Colors.black54, blurRadius: 12)])),
         if (item.tagline != null && item.tagline!.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(item.tagline!,
                 style: const TextStyle(
-                    color: Colors.white60, fontStyle: FontStyle.italic, fontSize: 15)),
+                    color: kText2, fontStyle: FontStyle.italic, fontSize: 15)),
           ),
         const SizedBox(height: 12),
         _meta(),
@@ -234,7 +230,7 @@ class _DetailScreenState extends State<DetailScreen> {
             child: Text(item.overview!,
                 maxLines: wide ? 5 : null,
                 overflow: wide ? TextOverflow.ellipsis : null,
-                style: const TextStyle(height: 1.5, color: Colors.white70, fontSize: 15)),
+                style: const TextStyle(height: 1.5, color: kText2, fontSize: 15)),
           ),
         ],
       ],
@@ -247,11 +243,11 @@ class _DetailScreenState extends State<DetailScreen> {
     return Container(
       width: w,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(kRadiusArt),
         boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 28, offset: Offset(0, 12))],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(kRadiusArt),
         child: AspectRatio(
           aspectRatio: isEp ? 16 / 9 : 2 / 3,
           child: item.hasPrimary
@@ -323,7 +319,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Widget _sectionTitle(String t, double pad) => Padding(
         padding: EdgeInsets.fromLTRB(pad, 28, pad, 12),
-        child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        child: Text(t, style: T.section),
       );
 
   Widget _mediaInfo(double pad) {
@@ -347,11 +343,11 @@ class _DetailScreenState extends State<DetailScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 20, color: Colors.white38),
+              Icon(icon, size: 20, color: kText3),
               const SizedBox(width: 12),
               SizedBox(
                   width: 84,
-                  child: Text(label, style: const TextStyle(color: Colors.white54))),
+                  child: Text(label, style: const TextStyle(color: kText3))),
               Expanded(child: Text(value, style: const TextStyle(height: 1.4))),
             ],
           ),
@@ -361,7 +357,7 @@ class _DetailScreenState extends State<DetailScreen> {
       padding: EdgeInsets.fromLTRB(pad, 0, pad, 0),
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(color: kSurface, borderRadius: BorderRadius.circular(kRadius)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -383,10 +379,10 @@ class _DetailScreenState extends State<DetailScreen> {
             const SizedBox(height: 4),
             const Row(
               children: [
-                Icon(Icons.bolt, size: 16, color: Color(0xFF5EE6D8)),
+                Icon(Icons.bolt, size: 16, color: kDirect),
                 SizedBox(width: 6),
                 Text('Plays directly. No transcoding.',
-                    style: TextStyle(color: Color(0xFF5EE6D8), fontSize: 13)),
+                    style: TextStyle(color: kDirect, fontSize: 13)),
               ],
             ),
           ],
@@ -434,7 +430,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+                          style: const TextStyle(fontSize: 11.5, color: kText3)),
                   ],
                 ),
               );
@@ -449,11 +445,11 @@ class _DetailScreenState extends State<DetailScreen> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final wide = size.width >= 900;
-    final pad = wide ? 56.0 : 20.0;
+    final pad = wide ? 56.0 : gutter(context);
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(backgroundColor: Colors.transparent),
+      appBar: overlayBar(context),
       body: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

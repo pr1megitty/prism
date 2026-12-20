@@ -21,6 +21,7 @@ import '../cast/cast_panel.dart';
 import '../cast/cast_service.dart';
 import '../server_config.dart';
 import '../settings.dart';
+import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
 class _TrackPlan {
@@ -1122,26 +1123,23 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             return Align(
               alignment: volume ? Alignment.centerRight : Alignment.centerLeft,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 36),
-                child: Container(
-                  width: 64,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withAlpha(166),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: SizedBox(
+                  width: 56,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(icon, size: 26),
+                      Icon(icon, size: 24, shadows: const [Shadow(color: Colors.black87, blurRadius: 10)]),
                       const SizedBox(height: 10),
                       Container(
                         width: 6,
-                        height: 120,
+                        height: MediaQuery.sizeOf(context).height * 0.36,
                         clipBehavior: Clip.antiAlias,
                         alignment: Alignment.bottomCenter,
                         decoration: BoxDecoration(
-                            color: Colors.white24, borderRadius: BorderRadius.circular(3)),
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(3),
+                            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8)]),
                         child: FractionallySizedBox(
                           heightFactor: v,
                           widthFactor: 1,
@@ -1149,7 +1147,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Text('${(v * 100).round()}%', style: const TextStyle(fontSize: 12)),
+                      Text('${(v * 100).round()}%',
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                              shadows: [Shadow(color: Colors.black87, blurRadius: 10)])),
                     ],
                   ),
                 ),
@@ -1202,13 +1205,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       tooltip: tip,
       onPressed: onTap,
       icon: icon,
-      iconSize: c ? 21 : 24,
-      // 40 dp still clears the minimum comfortable touch size; 46 on tablets and PCs
-      padding: EdgeInsets.all(c ? 6 : 8),
+      iconSize: c ? 20 : 22,
+      // 40 dp still clears the minimum comfortable touch size; 44 on tablets and PCs
+      padding: EdgeInsets.all(c ? 8 : 10),
       style: IconButton.styleFrom(
-        backgroundColor: active ? Colors.white24 : Colors.transparent,
-        foregroundColor: Colors.white,
-        minimumSize: Size.square(c ? 40 : 46),
+        backgroundColor: active ? Colors.white.withValues(alpha: 0.14) : Colors.transparent,
+        foregroundColor: kText1,
+        minimumSize: Size.square(c ? 40 : 44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
@@ -1228,26 +1231,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 Text(_title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: c ? 18 : 24,
-                        fontWeight: FontWeight.w700,
-                        shadows: const [Shadow(color: Colors.black54, blurRadius: 8)])),
+                    style: display(c ? 18 : 22, weight: 700, width: 85)
+                        .copyWith(shadows: const [Shadow(color: Colors.black54, blurRadius: 8)])),
                 SizedBox(height: c ? 1 : 4),
                 Text(_subline,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: c ? 12.5 : 14, color: Colors.white70)),
+                    style: TextStyle(fontSize: c ? 12.5 : 13.5, color: kText2)),
               ],
             ),
           ),
           SizedBox(width: c ? 8 : 12),
-          Container(
-            padding: EdgeInsets.all(c ? 2 : 3),
-            decoration: BoxDecoration(
-              color: const Color(0xB3202228),
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(color: Colors.white12),
-            ),
+          SizedBox(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1275,9 +1270,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             icon: const Icon(Icons.close),
             iconSize: c ? 22 : 24,
             style: IconButton.styleFrom(
-              backgroundColor: const Color(0xB3202228),
-              foregroundColor: Colors.white,
-              minimumSize: Size.square(c ? 44 : 52),
+              backgroundColor: Colors.transparent,
+              foregroundColor: kText1,
+              minimumSize: Size.square(44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
@@ -1297,8 +1292,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             onPressed: () => _seekBy(-10)),
         SizedBox(width: c ? 18 : 26),
         IconButton.filled(
-          iconSize: c ? 40 : 48,
-          icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
+          iconSize: c ? 36 : 40,
+          style: IconButton.styleFrom(
+            backgroundColor: kText1,
+            foregroundColor: const Color(0xFF0B0B0F),
+            minimumSize: Size.square(c ? 60 : 68),
+          ),
+          tooltip: playing ? 'Pause' : 'Play',
+          icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
           onPressed: () => _eng?.playOrPause(),
         ),
         SizedBox(width: c ? 18 : 26),
@@ -1313,7 +1314,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Widget _bottomBar() {
     final c = _compact;
     final timeW = c ? 52.0 : 64.0;
-    final timeStyle = TextStyle(color: Colors.white70, fontSize: c ? 12.5 : null);
+    final timeStyle = T.timecode.copyWith(fontSize: c ? 12.5 : 13.5);
     return Padding(
       padding: c ? const EdgeInsets.fromLTRB(12, 0, 12, 4) : const EdgeInsets.fromLTRB(28, 0, 28, 14),
       child: AnimatedBuilder(
@@ -1424,10 +1425,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Widget _pill(String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.black.withAlpha(170),
-          borderRadius: BorderRadius.circular(30),
+          color: kSurface3.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(kRadiusControl),
         ),
-        child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       );
 
   Widget _diagBox() {
@@ -1453,7 +1454,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 color: Colors.black.withAlpha(166), borderRadius: BorderRadius.circular(8)),
             child: Text(lines.join('\n'),
                 style: const TextStyle(
-                    fontSize: 11, fontFamily: 'Consolas', color: Colors.limeAccent, height: 1.3)),
+                    fontSize: 11,
+                    color: kText1,
+                    height: 1.35,
+                    fontFeatures: [FontFeature.tabularFigures()])),
           );
         },
       ),
@@ -1603,8 +1607,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: [Colors.black54, Colors.transparent, Colors.black87],
-                            stops: [0.0, 0.35, 1.0],
+                            // scrims only at the edges: the middle of the picture stays clean
+                            colors: [Color(0x9E000000), Colors.transparent, Colors.transparent, Color(0xC7000000)],
+                            stops: [0.0, 0.24, 0.6, 1.0],
                           ),
                         ),
                         child: SafeArea(

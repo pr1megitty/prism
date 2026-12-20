@@ -113,7 +113,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         child: Row(
           children: [
-            Icon(icon, color: Colors.white54, size: 22),
+            Icon(icon, color: kText3, size: 22),
             const SizedBox(width: 14),
             Expanded(child: Text(label, style: const TextStyle(fontSize: 16))),
             control,
@@ -125,10 +125,10 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
         child: Column(children: [
           Row(children: [
-            Icon(icon, color: Colors.white54, size: 22),
+            Icon(icon, color: kText3, size: 22),
             const SizedBox(width: 14),
             Expanded(child: Text(label, style: const TextStyle(fontSize: 16))),
-            Text(value, style: const TextStyle(color: Colors.white70)),
+            Text(value, style: const TextStyle(color: kText2)),
           ]),
           slider,
         ]),
@@ -207,7 +207,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
             'This is the style new users start with on ${_phone ? 'phones' : 'computers'}. '
             '${_phone ? 'Phones without their own default use the computer one. ' : ''}'
             'Anyone who changes their own style keeps it, and your default never overwrites their choice.',
-            style: const TextStyle(color: Colors.white60, height: 1.4),
+            style: const TextStyle(color: kText2, height: 1.4),
           ),
           const SizedBox(height: 16),
           Row(
@@ -246,7 +246,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
         const SizedBox(height: 12),
         const Text(
           'Applies to text subtitles. Subtitles that are pictures (from Blu-rays) stay as they are.',
-          style: TextStyle(color: Colors.white38, fontSize: 12),
+          style: TextStyle(color: kText3, fontSize: 12),
         ),
       ],
     );

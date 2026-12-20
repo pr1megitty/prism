@@ -128,9 +128,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
           Text(p.big,
               style: TextStyle(fontSize: wide ? 30 : 22, fontWeight: FontWeight.w800)),
           if (p.mid.isNotEmpty)
-            Text(p.mid, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+            Text(p.mid, style: const TextStyle(color: kText2, fontSize: 14)),
           if (p.small.isNotEmpty)
-            Text(p.small, style: const TextStyle(color: Colors.white38, fontSize: 13)),
+            Text(p.small, style: const TextStyle(color: kText3, fontSize: 13)),
         ],
       ),
     );
@@ -192,8 +192,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
             Text(sub,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white60, fontSize: 12)),
-            Text(meta, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                style: const TextStyle(color: kText2, fontSize: 12)),
+            Text(meta, style: const TextStyle(color: kText3, fontSize: 12)),
           ],
         ),
       ),
@@ -213,8 +213,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             padding: const EdgeInsets.fromLTRB(24, 20, 16, 4),
             child: Row(
               children: [
-                const Text('Watch history',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                Text('Watch history', style: T.titleL),
                 const Spacer(),
                 IconButton(
                     tooltip: 'Refresh',
@@ -247,7 +246,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     child: Text(
                       _error ?? 'Nothing watched yet. Titles you start or finish will show up here.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white38),
+                      style: const TextStyle(color: kText3),
                     ),
                   )
                 : ListView(
@@ -294,7 +293,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           padding: EdgeInsets.all(24),
                           child: Center(
                               child: Text('That is everything.',
-                                  style: TextStyle(color: Colors.white38))),
+                                  style: TextStyle(color: kText3))),
                         ),
                     ],
                   ),

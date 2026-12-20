@@ -6,16 +6,44 @@ import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'leaderboard_screen.dart';
+import 'library_screen.dart';
 import 'list_screen.dart';
 import 'requests_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+
+/// Page indexes in the shell. Phones show five of them as tabs; the rail and sidebar show all seven.
+abstract final class Pages {
+  static const home = 0, search = 1, library = 2, requests = 3, leaderboard = 4, history = 5, settings = 6;
+}
+
+/// Opens a main page from anywhere (the Home avatar opens Settings).
+final ValueNotifier<int?> shellGo = ValueNotifier<int?>(null);
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
   @override
   State<AppShell> createState() => _AppShellState();
 }
+
+class _Dest {
+  final int page;
+  final IconData icon, selected;
+  final String label;
+  const _Dest(this.page, this.icon, this.selected, this.label);
+}
+
+const _all = [
+  _Dest(Pages.home, Icons.home_outlined, Icons.home_rounded, 'Home'),
+  _Dest(Pages.search, Icons.search_rounded, Icons.search_rounded, 'Search'),
+  _Dest(Pages.library, Icons.video_library_outlined, Icons.video_library_rounded, 'Library'),
+  _Dest(Pages.requests, Icons.add_circle_outline_rounded, Icons.add_circle_rounded, 'Requests'),
+  _Dest(Pages.leaderboard, Icons.emoji_events_outlined, Icons.emoji_events_rounded, 'Leaderboard'),
+  _Dest(Pages.history, Icons.history_rounded, Icons.history_rounded, 'History'),
+  _Dest(Pages.settings, Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
+];
+// History and Leaderboard are reached from Settings on phones and tablets.
+final _phone = _all.where((d) => d.page != Pages.leaderboard && d.page != Pages.history).toList();
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
@@ -25,12 +53,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    shellGo.addListener(_onGo);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    shellGo.removeListener(_onGo);
     super.dispose();
+  }
+
+  void _onGo() {
+    final i = shellGo.value;
+    if (i == null) return;
+    shellGo.value = null;
+    _select(i);
   }
 
   // Back from another app: reload Home so progress made elsewhere (Jellyfin Web, other apps) shows.
@@ -53,9 +90,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     shellTab.value = i;
     if (i == 0) libraryChanged.value++; // tapping Home reloads it
   }
-  final GlobalKey<ScaffoldState> _scaffold = GlobalKey<ScaffoldState>();
+
   late final Future<List<Item>> _views = api.views();
-  final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), LeaderboardScreen(tab: 3), HistoryScreen(), SettingsScreen()];
+  final List<Widget> _pages = const [
+    HomeScreen(),
+    SearchScreen(),
+    LibraryScreen(),
+    RequestsScreen(),
+    LeaderboardScreen(tab: Pages.leaderboard),
+    HistoryScreen(),
+    SettingsScreen(),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -69,173 +114,252 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
-
-  IconData _icon(String? t) => switch (t) {
-        'movies' => Icons.movie_outlined,
-        'tvshows' => Icons.tv,
-        'boxsets' => Icons.collections_bookmark_outlined,
-        'music' => Icons.music_note,
-        _ => Icons.video_library_outlined,
-      };
-
-  Widget _drawer(BuildContext context) {
-    void go(Widget w) {
-      Navigator.pop(context);
-      Navigator.push(context, MaterialPageRoute(builder: (_) => w));
-    }
-
-    return Drawer(
-      // only as wide as its labels need: the default 304 dp left a dead band on phones
-      width: MediaQuery.sizeOf(context).shortestSide < 600 ? 232 : 280,
-      child: SafeArea(
-        child: ListTileTheme.merge(
-          visualDensity: VisualDensity.compact,
-          minLeadingWidth: 24,
-          child: ListView(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.asset('assets/logo.png', width: 36, height: 36),
-                ),
-                const SizedBox(width: 12),
-                const Text('PR1ME', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              ]),
-            ),
-            ListTile(
-              leading: const Icon(Icons.home_outlined),
-              title: const Text('Home'),
-              onTap: () {
-                Navigator.pop(context);
-                _select(0);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.favorite_border),
-              title: const Text('Favorites'),
-              onTap: () => go(const ListScreen.favorites()),
-            ),
-            const Divider(),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Text('Libraries', style: TextStyle(color: Colors.white54, fontSize: 12)),
-            ),
-            FutureBuilder<List<Item>>(
-              future: _views,
-              builder: (_, snap) => Column(children: [
-                for (final v in snap.data ?? const <Item>[])
-                  ListTile(
-                    leading: Icon(_icon(v.collectionType)),
-                    title: Text(v.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onTap: () => go(ListScreen(parent: v)),
-                  ),
-              ]),
-            ),
-          ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _shell(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 800;
-    final body = IndexedStack(index: _index, children: _pages);
-
-    if (wide) {
-      return Scaffold(
-        body: Row(
-          children: [
-            NavigationRail(
-              selectedIndex: _index,
-              onDestinationSelected: _select,
-              labelType: NavigationRailLabelType.all,
-              leading: Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset('assets/logo.png', width: 44, height: 44),
-                ),
-              ),
-              destinations: const [
-                NavigationRailDestination(
-                    icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home),
-                    label: Text('Home')),
-                NavigationRailDestination(
-                    icon: Icon(Icons.search), label: Text('Search')),
-                NavigationRailDestination(
-                    icon: Icon(Icons.add_circle_outline),
-                    selectedIcon: Icon(Icons.add_circle),
-                    label: Text('Requests')),
-                NavigationRailDestination(
-                    icon: Icon(Icons.emoji_events_outlined),
-                    selectedIcon: Icon(Icons.emoji_events),
-                    label: Text('Leaderboard')),
-                NavigationRailDestination(
-                    icon: Icon(Icons.history), label: Text('History')),
-                NavigationRailDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings),
-                    label: Text('Settings')),
-              ],
-            ),
-            Expanded(child: body),
-          ],
+    final cls = sizeClass(context);
+    // On a phone-width window, History and Leaderboard are not tabs: show Settings instead.
+    var index = _index;
+    if (!isWide(context) && (index == Pages.history || index == Pages.leaderboard)) index = Pages.settings;
+    final body = Stack(children: [
+      IndexedStack(index: index, children: _pages),
+      if (index == Pages.home)
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 10,
+          right: gutter(context) - 6,
+          child: UserAvatar(onTap: () => _select(Pages.settings)),
         ),
+    ]);
+
+    if (cls == SizeClass.expanded || cls == SizeClass.large) {
+      return Scaffold(
+        body: Row(children: [
+          _SideNav(
+            expanded: cls == SizeClass.large,
+            selected: index,
+            onSelect: _select,
+            views: _views,
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: body),
+        ]),
       );
     }
 
     return Scaffold(
-      key: _scaffold,
-      drawer: _drawer(context),
-      body: SafeArea(
-        bottom: false,
-        child: Stack(children: [
-          body,
-          if (_index == 0)
-            Positioned(
-              left: 2,
-              top: 2,
-              // 32 dp visible disc tucked in the corner; the touch area stays 48 dp (padded)
-              child: IconButton(
-                tooltip: 'Menu',
-                icon: const Icon(Icons.menu, size: 20),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.black38,
-                  fixedSize: const Size.square(32),
-                  minimumSize: const Size.square(32),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                ),
-                onPressed: () => _scaffold.currentState?.openDrawer(),
-              ),
-            ),
-        ]),
+      body: body,
+      bottomNavigationBar: _BottomBar(selected: index, onSelect: _select),
+    );
+  }
+}
+
+/// Five tabs on phones and tablets: white icon and label when active, a 2 px accent mark above.
+class _BottomBar extends StatelessWidget {
+  final int selected;
+  final ValueChanged<int> onSelect;
+  const _BottomBar({required this.selected, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: kBg.withValues(alpha: 0.96),
+        border: const Border(top: BorderSide(color: kLine)),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: _select,
-        destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-          NavigationDestination(
-              icon: Icon(Icons.add_circle_outline),
-              selectedIcon: Icon(Icons.add_circle),
-              label: 'Requests'),
-          NavigationDestination(
-              icon: Icon(Icons.emoji_events_outlined),
-              selectedIcon: Icon(Icons.emoji_events),
-              label: 'Top'),
-          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
-              label: 'Settings'),
-        ],
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 60,
+          child: Row(children: [
+            for (final d in _phone)
+              Expanded(
+                child: _NavButton(
+                  dest: d,
+                  on: d.page == selected,
+                  onTap: () => onSelect(d.page),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AnimatedContainer(
+                        duration: Motion.micro,
+                        width: 20,
+                        height: 2,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: d.page == selected ? kAccent : Colors.transparent,
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                      Icon(d.page == selected ? d.selected : d.icon, size: 24),
+                      const SizedBox(height: 3),
+                      Text(d.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                    ],
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// One navigation item: tap target, focus, hover, semantics and the active colour.
+class _NavButton extends StatelessWidget {
+  final _Dest dest;
+  final bool on;
+  final VoidCallback onTap;
+  final Widget child;
+  const _NavButton({required this.dest, required this.on, required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: on,
+      button: true,
+      label: dest.label,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(kRadiusControl),
+        child: IconTheme.merge(
+          data: IconThemeData(color: on ? kText1 : kText3),
+          child: DefaultTextStyle.merge(style: TextStyle(color: on ? kText1 : kText3), child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// The 72 px rail (800 to 1279) or the 232 px sidebar with the libraries (1280 and wider).
+class _SideNav extends StatelessWidget {
+  final bool expanded;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final Future<List<Item>> views;
+  const _SideNav({required this.expanded, required this.selected, required this.onSelect, required this.views});
+
+  static IconData _libIcon(String? t) => switch (t) {
+        'movies' => Icons.movie_outlined,
+        'tvshows' => Icons.tv_rounded,
+        'boxsets' => Icons.collections_bookmark_outlined,
+        'music' => Icons.music_note_rounded,
+        _ => Icons.video_library_outlined,
+      };
+
+  Widget _item(_Dest d) {
+    final on = d.page == selected;
+    final mark = AnimatedContainer(
+      duration: Motion.micro,
+      width: 3,
+      height: expanded ? 22 : 30,
+      decoration: BoxDecoration(
+        color: on ? kAccent : Colors.transparent,
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
+      ),
+    );
+    final icon = Icon(on ? d.selected : d.icon, size: 22);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Stack(alignment: Alignment.centerLeft, children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 6),
+          child: _NavButton(
+            dest: d,
+            on: on,
+            onTap: () => onSelect(d.page),
+            child: expanded
+                ? SizedBox(
+                    height: 44,
+                    child: Row(children: [
+                      const SizedBox(width: 12),
+                      icon,
+                      const SizedBox(width: 14),
+                      Text(d.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    ]),
+                  )
+                : SizedBox(
+                    width: 60,
+                    height: 56,
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      icon,
+                      const SizedBox(height: 4),
+                      Text(d.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.fade,
+                          softWrap: false,
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+          ),
+        ),
+        mark,
+      ]),
+    );
+  }
+
+  Widget _library(BuildContext context, String name, IconData icon, Widget page) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(kRadiusControl),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page))
+              .then((_) => libraryChanged.value++),
+          child: SizedBox(
+            height: 40,
+            child: Row(children: [
+              const SizedBox(width: 12),
+              Icon(icon, size: 20, color: kText3),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13.5, color: kText2, fontWeight: FontWeight.w500)),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: Image.asset('assets/logo.png', width: 36, height: 36),
+    );
+    return SizedBox(
+      width: expanded ? 232 : 72,
+      child: SafeArea(
+        right: false,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(expanded ? 24 : 0, 0, 0, 22),
+              child: expanded
+                  ? Row(children: [
+                      logo,
+                      const SizedBox(width: 12),
+                      Text('PR1ME', style: display(20, weight: 800, width: 80).copyWith(letterSpacing: 0.8)),
+                    ])
+                  : Center(child: logo),
+            ),
+            for (final d in _all) _item(d),
+            if (expanded) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
+                child: Text('Libraries', style: T.caption),
+              ),
+              _library(context, 'Favourites', Icons.favorite_border_rounded, const ListScreen.favorites()),
+              FutureBuilder<List<Item>>(
+                future: views,
+                builder: (context, snap) => Column(children: [
+                  for (final v in snap.data ?? const <Item>[])
+                    _library(context, v.name, _libIcon(v.collectionType), ListScreen(parent: v)),
+                ]),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

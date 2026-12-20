@@ -5,6 +5,9 @@ import '../server_config.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
+import '../widgets/media_widgets.dart';
+import 'history_screen.dart';
+import 'leaderboard_screen.dart';
 import 'login_screen.dart';
 import '../seerr/seerr_client.dart';
 import 'advanced_playback_screen.dart';
@@ -59,7 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (var i = 0; i < children.length; i++) {
       rows.add(children[i]);
       if (i != children.length - 1) {
-        rows.add(const Divider(height: 1, indent: 16, color: Colors.white10));
+        rows.add(const Divider(height: 1, indent: 16));
       }
     }
     return Padding(
@@ -69,16 +72,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text(title.toUpperCase(),
-                style: TextStyle(
-                    color: kAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4)),
+            child: Text(title, style: T.label.copyWith(color: kText3)),
           ),
           Material(
             color: kSurface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(kRadius),
             clipBehavior: Clip.antiAlias,
             child: Column(children: rows),
           ),
@@ -112,14 +110,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    void open(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => SubPage(child: page)));
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
-            child: Text('Settings', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Row(children: [
+              Expanded(child: Text('Settings', style: T.titleL)),
+              UserAvatar(size: 40, tooltip: 'Change profile picture', onTap: () => changeAvatar(context)),
+            ]),
           ),
+          // Phones and tablets: History and Leaderboard live here instead of in the tab bar.
+          if (!isWide(context))
+            _section('You', [
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: const Text('Watch history'),
+                trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+                onTap: () => open(const HistoryScreen()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.emoji_events_outlined),
+                title: const Text('Leaderboard'),
+                trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+                // the leaderboard only ticks while its tab is showing: here that is Settings
+                onTap: () => open(LeaderboardScreen(tab: shellTab.value)),
+              ),
+            ]),
           _section('Audio and subtitles', [
             ListTile(
               title: const Text('Preferred audio language'),
@@ -243,9 +262,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ]),
           _section('Account', [
             ListTile(
-              leading: const Icon(Icons.person_outline),
+              leading: const UserAvatar(size: 28),
               title: Text(api.userName ?? ''),
               subtitle: Text(api.server),
+            ),
+            ListTile(
+              leading: const Icon(Icons.account_circle_outlined),
+              title: const Text('Profile picture'),
+              subtitle: const Text('Change or remove it. Saved on your Jellyfin server'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: () => changeAvatar(context),
             ),
             ListTile(
               leading: const Icon(Icons.logout),
@@ -262,7 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text('Playback settings apply the next time you open a video.',
-                style: TextStyle(color: Colors.white38, fontSize: 12)),
+                style: TextStyle(color: kText3, fontSize: 12)),
           ),
         ],
       ),

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
 import 'series_screen.dart';
-import 'list_screen.dart';
 import '../seerr/seerr_client.dart';
 import '../seerr/seerr_widgets.dart';
 import '../theme.dart';
@@ -131,7 +130,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
       );
 
   Widget _notConfigured() => _center([
-        const Icon(Icons.cloud_off_outlined, size: 56, color: Colors.white38),
+        const Icon(Icons.cloud_off_outlined, size: 56, color: kText3),
         const SizedBox(height: 16),
         const Text('Requests are not set up',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
@@ -141,7 +140,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
               ? 'Add your Seerr address once and everyone on this server can request movies and shows.'
               : 'Ask the server admin to connect Seerr in PR1ME settings.',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white60, height: 1.4),
+          style: const TextStyle(color: kText2, height: 1.4),
         ),
         const SizedBox(height: 20),
         if (api.isAdmin)
@@ -164,7 +163,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
           'PR1ME signs you in to Seerr with your Jellyfin account (${api.userName}). '
           'Enter your Jellyfin password once. It is not stored.',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white60, height: 1.4),
+          style: const TextStyle(color: kText2, height: 1.4),
         ),
         const SizedBox(height: 20),
         TextField(
@@ -217,14 +216,14 @@ class _RequestsScreenState extends State<RequestsScreen> {
         if (snap.hasError) {
           return Center(
             child: Text('${snap.error}'.replaceFirst('Exception: ', ''),
-                style: const TextStyle(color: Colors.white54)),
+                style: const TextStyle(color: kText3)),
           );
         }
         final list = snap.data ?? const <SeerrRequest>[];
         if (list.isEmpty) {
           return const Center(
             child: Text('You have not requested anything yet',
-                style: TextStyle(color: Colors.white38)),
+                style: TextStyle(color: kText3)),
           );
         }
         return ListView.separated(
@@ -239,7 +238,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
 
   Widget _searchView() {
     if (_searchError != null) {
-      return Center(child: Text(_searchError!, style: const TextStyle(color: Colors.white54)));
+      return Center(child: Text(_searchError!, style: const TextStyle(color: kText3)));
     }
     final r = _results;
     if (r == null || (_searching && r.isEmpty)) {
@@ -247,7 +246,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
     }
     if (r.isEmpty) {
       return const Center(
-          child: Text('No results', style: TextStyle(color: Colors.white38)));
+          child: Text('No results', style: TextStyle(color: kText3)));
     }
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -286,7 +285,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
         if (snap.hasError) {
           return Center(
             child: Text('${snap.error}'.replaceFirst('Exception: ', ''),
-                style: const TextStyle(color: Colors.white54)),
+                style: const TextStyle(color: kText3)),
           );
         }
         final list = [
@@ -300,7 +299,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
               child: Text(
                 'No upcoming episodes yet.\nThey show up here when your server knows a series has a new episode coming.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white38, height: 1.5),
+                style: TextStyle(color: kText3, height: 1.5),
               ),
             ),
           );
@@ -342,7 +341,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                         else if (entry.key == today.add(const Duration(days: 1)))
                           Padding(
                             padding: const EdgeInsets.only(left: 10),
-                            child: statusChip('Tomorrow', Colors.white70),
+                            child: statusChip('Tomorrow', kText2),
                           ),
                       ],
                     ),
@@ -372,11 +371,10 @@ class _RequestsScreenState extends State<RequestsScreen> {
               padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
               child: Row(
                 children: [
-                  const Text('Requests',
-                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                  Text('Requests', style: T.titleL),
                   const Spacer(),
                   if (seerr.connected && seerr.displayName != null)
-                    statusChip('Signed in as ${seerr.displayName}', Colors.white70),
+                    statusChip('Signed in as ${seerr.displayName}', kText2),
                   IconButton(
                     tooltip: 'Refresh',
                     onPressed: _refresh,
@@ -498,7 +496,7 @@ class _RequestTile extends StatelessWidget {
                             request.mediaType == 'tv' ? 'Series' : 'Movie',
                             if (request.createdAt != null) 'requested ${_date(request.createdAt)}',
                           ].join('  ·  '),
-                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                          style: const TextStyle(color: kText3, fontSize: 12),
                         ),
                       ],
                     ),
@@ -569,7 +567,7 @@ class _UpcomingCard extends StatelessWidget {
             Text('$ep - ${item.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white54, fontSize: 13)),
+                style: const TextStyle(color: kText3, fontSize: 13)),
           ],
         ),
       ),
