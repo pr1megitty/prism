@@ -10,6 +10,9 @@ class DeviceControls {
 
   bool get available => Platform.isAndroid;
 
+  /// iPhone has brightness (system-wide) but no app control of the phone's volume.
+  bool get _brightness => Platform.isAndroid || Platform.isIOS;
+
   Future<double> volume() async {
     if (!available) return 1;
     try {
@@ -27,7 +30,7 @@ class DeviceControls {
   }
 
   Future<double> brightness() async {
-    if (!available) return 0.5;
+    if (!_brightness) return 0.5;
     try {
       return ((await _ch.invokeMethod<double>('getBrightness')) ?? 0.5).clamp(0.0, 1.0).toDouble();
     } catch (_) {
@@ -36,14 +39,14 @@ class DeviceControls {
   }
 
   Future<void> setBrightness(double v) async {
-    if (!available) return;
+    if (!_brightness) return;
     try {
       await _ch.invokeMethod('setBrightness', {'value': v.clamp(0.0, 1.0)});
     } catch (_) {}
   }
 
   Future<void> resetBrightness() async {
-    if (!available) return;
+    if (!_brightness) return;
     try {
       await _ch.invokeMethod('resetBrightness');
     } catch (_) {}

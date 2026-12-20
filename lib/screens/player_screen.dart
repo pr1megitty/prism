@@ -137,7 +137,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     });
     _freezeT = Timer.periodic(const Duration(seconds: 2), (_) => _freezeCheck());
     WidgetsBinding.instance.addObserver(this);
-    if (_android) {
+    if (isPhone) {
       deviceControls.volume().then((v) => _vol = v);
       deviceControls.brightness().then((v) => _bri = v);
     }
@@ -278,6 +278,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       api.reportProgress(_item.id, _ticks, true);
       if (playing) _eng?.pause();
+      if (Platform.isIOS) deviceControls.resetBrightness(); // system-wide there, unlike Android
+    } else if (state == AppLifecycleState.resumed && Platform.isIOS) {
+      deviceControls.brightness().then((v) => _bri = v);
     }
   }
 
@@ -605,7 +608,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// Every 3 s on desktop mpv: if the screen dropped frames steadily, switch to [_lightMpv].
   Future<void> _dropCheck() async {
     final e = _eng;
-    if (_android || _lightPc || e == null || e.kind != 'mpv' || !playing || pos < const Duration(seconds: 5)) {
+    if (!_desktop || _lightPc || e == null || e.kind != 'mpv' || !playing || pos < const Duration(seconds: 5)) {
       _drops = null;
       return;
     }
@@ -637,8 +640,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final hw = _androidHwdec(f) ?? _defaultHwdec;
       if (hw != null && hw.isNotEmpty) await _prop(p, 'hwdec', hw);
     } else {
-      for (final e in {..._desktopMpv, if (_lightPc) ..._lightMpv}.entries) {
-        await _prop(p, e.key, e.value);
+      // iPhone keeps media_kit's phone-grade rendering, like Android
+      if (_desktop) {
+        for (final e in {..._desktopMpv, if (_lightPc) ..._lightMpv}.entries) {
+          await _prop(p, e.key, e.value);
+        }
       }
       // auto-safe: only decoders mpv vouches for (D3D11VA first). Plain "auto" may pick ones
       // that corrupt frames in fast motion on some drivers.
@@ -861,7 +867,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _lastRecover = now;
     final p = _eng!.mpv as dynamic;
     _note('video froze, recovery step $_recoveries');
-    if (_recoveries >= 2) {
+    // iPhone: VideoToolbox is reliable, and copy-back or software decoding can't keep up with 4K
+    if (_recoveries >= 2 && !Platform.isIOS) {
       final next = _recoveries == 2 ? (_android ? 'mediacodec-copy' : 'auto-copy') : 'no';
       await _prop(p, 'hwdec', next);
       _note('decoder changed to $next');
@@ -1056,7 +1063,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _dragStart(DragStartDetails d, double width) {
     final left = d.localPosition.dx < width / 2;
     // left side = brightness (phones only), right side = volume
-    _dragKind = left ? (_android ? 'brightness' : null) : 'volume';
+    _dragKind = left ? (isPhone ? 'brightness' : null) : 'volume';
   }
 
   void _dragUpdate(DragUpdateDetails d, double height) {
