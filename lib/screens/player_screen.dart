@@ -285,17 +285,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  /// iPhone: locking the screen interrupts the audio session, and mpv comes back with a stale
-  /// audio clock, so it keeps dropping video frames to "catch up" (even at 1080p).
-  /// Reopening the sound output and re-seeking in place resyncs the two.
+  /// iPhone: iOS tears down the app's VideoToolbox (hardware) decoder while the screen is off,
+  /// and mpv then quietly carries on in software, which drops frames at 1080p and can't play 4K.
+  /// Restart the decoder (switching hwdec off and back on makes mpv build a fresh one), then
+  /// seek in place so it starts again from a clean keyframe.
   Future<void> _afterLock() async {
     final e = _eng;
-    if (e == null || e.kind != 'mpv') return;
+    if (e == null || e.kind != 'mpv' || !settings.hardwareDecoding) return;
+    final p = e.mpv as dynamic;
     try {
-      await (e.mpv as dynamic).command(['ao-reload']);
+      await _prop(p, 'hwdec', 'no');
+      await _prop(p, 'hwdec', 'auto-safe');
       _quiet(4);
       await e.seek(pos);
-      _note('back from lock screen: sound output reopened');
+      _note('back from lock screen: hardware decoder restarted');
     } catch (_) {}
   }
 
@@ -664,6 +667,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       // auto-safe: only decoders mpv vouches for (D3D11VA first). Plain "auto" may pick ones
       // that corrupt frames in fast motion on some drivers.
       await _prop(p, 'hwdec', settings.hardwareDecoding ? 'auto-safe' : 'no');
+      // media_kit asks for a disk cache, but iOS has no writable default folder for it
+      if (Platform.isIOS) await _prop(p, 'cache-on-disk', 'no');
     }
     if (settings.audioLang.isNotEmpty) await _prop(p, 'alang', settings.audioLang);
     if (settings.subLang.isNotEmpty && settings.subLang != 'off') {
