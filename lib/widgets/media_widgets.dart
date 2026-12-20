@@ -468,3 +468,67 @@ Future<bool> confirmAction(
   );
   return ok == true;
 }
+
+/// The signed-in user's Jellyfin picture in a circle, or the first letter of the name without one.
+class UserAvatar extends StatelessWidget {
+  final double size;
+  final VoidCallback? onTap;
+  const UserAvatar({super.key, this.size = 34, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (api.userName ?? '').trim();
+    final initial = Container(
+      color: kSurface3,
+      alignment: Alignment.center,
+      child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+          style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: kText1)),
+    );
+    final circle = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+      child: ClipOval(
+        child: api.userId == null
+            ? initial
+            : Image.network(
+                api.userImageUrl(api.userId!, h: (size * 3).round()),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => initial,
+              ),
+      ),
+    );
+    if (onTap == null) return circle;
+    return Tooltip(
+      message: name.isEmpty ? 'Settings' : '$name · Settings',
+      child: Semantics(
+        button: true,
+        label: 'Profile and settings',
+        child: InkResponse(
+          onTap: onTap,
+          radius: 24,
+          // 44 dp target around the visible circle
+          child: Padding(padding: EdgeInsets.all((44 - size).clamp(0, 22) / 2), child: circle),
+        ),
+      ),
+    );
+  }
+}
+
+/// A main page (History, Leaderboard) opened on its own, with a back button over it.
+class SubPage extends StatelessWidget {
+  final Widget child;
+  const SubPage({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: pageBackground(),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(backgroundColor: Colors.transparent, toolbarHeight: 48),
+        body: child,
+      ),
+    );
+  }
+}
