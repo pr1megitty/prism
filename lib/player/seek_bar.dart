@@ -3,10 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'trickplay.dart';
-
-const Color _played = Color(0xFFD0BCFF);
 
 /// Seek bar with chapter gaps, buffered range and a trickplay preview on hover or drag.
 class SeekBar extends StatefulWidget {
@@ -122,7 +121,7 @@ class _SeekBarState extends State<SeekBar> {
             if (widget.trick != null)
               Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(kRadiusArt + 1),
                   border: Border.all(color: Colors.white24),
                 ),
                 child: TrickThumb(itemId: widget.itemId, trick: widget.trick!, at: t, width: tw - 2),
@@ -132,11 +131,11 @@ class _SeekBarState extends State<SeekBar> {
                 width: tw,
                 height: (tw - 2) * 9 / 16 + 2,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(kRadiusArt + 1),
                   border: Border.all(color: Colors.white24),
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(kRadiusArt),
                   child: Image.network(
                     api.chapterImageUrl(widget.itemId, _chapterAt(t)!.index, _chapterAt(t)!.imageTag!),
                     fit: BoxFit.cover,
@@ -150,10 +149,10 @@ class _SeekBarState extends State<SeekBar> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
                 color: Colors.black87,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Text(fmt(t),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
             ),
           ],
         ),
@@ -174,7 +173,7 @@ class _BarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final h = active ? 8.0 : 5.0;
+    final h = active ? 6.0 : 4.0;
     final cy = size.height / 2;
     final track = RRect.fromRectAndRadius(
         Rect.fromLTWH(0, cy - h / 2, size.width, h), Radius.circular(h / 2));
@@ -183,9 +182,9 @@ class _BarPainter extends CustomPainter {
     canvas.clipRRect(track);
     canvas.drawRect(track.outerRect, Paint()..color = Colors.white24);
     canvas.drawRect(
-        Rect.fromLTWH(0, cy - h / 2, size.width * buffered, h), Paint()..color = Colors.white38);
+        Rect.fromLTWH(0, cy - h / 2, size.width * buffered, h), Paint()..color = Colors.white.withValues(alpha: 0.38));
     canvas.drawRect(
-        Rect.fromLTWH(0, cy - h / 2, size.width * played, h), Paint()..color = _played);
+        Rect.fromLTWH(0, cy - h / 2, size.width * played, h), Paint()..color = kAccent);
     final gap = Paint()
       ..color = Colors.black54
       ..strokeWidth = 2;
@@ -197,6 +196,7 @@ class _BarPainter extends CustomPainter {
     canvas.restore();
 
     if (active) {
+      canvas.drawCircle(Offset(size.width * played, cy), 11, Paint()..color = kAccent.withValues(alpha: 0.35));
       canvas.drawCircle(Offset(size.width * played, cy), 7, Paint()..color = Colors.white);
     }
   }
