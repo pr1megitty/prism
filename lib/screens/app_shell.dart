@@ -17,8 +17,42 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
+  DateTime? _left; // when the app went to the background
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from another app: reload Home so progress made elsewhere (Jellyfin Web, other apps) shows.
+  // The 10 s gap keeps a quick window switch on desktop from reloading every time.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final away = _left == null ? Duration.zero : DateTime.now().difference(_left!);
+      _left = null;
+      if (away.inSeconds >= 10 && _index == 0 && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        libraryChanged.value++;
+      }
+    } else {
+      _left ??= DateTime.now();
+    }
+  }
+
+  void _select(int i) {
+    setState(() => _index = i);
+    shellTab.value = i;
+    if (i == 0) libraryChanged.value++; // tapping Home reloads it
+  }
   final GlobalKey<ScaffoldState> _scaffold = GlobalKey<ScaffoldState>();
   late final Future<List<Item>> _views = api.views();
   final List<Widget> _pages = const [HomeScreen(), SearchScreen(), RequestsScreen(), LeaderboardScreen(tab: 3), HistoryScreen(), SettingsScreen()];
@@ -75,8 +109,7 @@ class _AppShellState extends State<AppShell> {
               title: const Text('Home'),
               onTap: () {
                 Navigator.pop(context);
-                setState(() => _index = 0);
-                shellTab.value = 0;
+                _select(0);
               },
             ),
             ListTile(
@@ -117,10 +150,7 @@ class _AppShellState extends State<AppShell> {
           children: [
             NavigationRail(
               selectedIndex: _index,
-              onDestinationSelected: (i) {
-                setState(() => _index = i);
-                shellTab.value = i;
-              },
+              onDestinationSelected: _select,
               labelType: NavigationRailLabelType.all,
               leading: Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
@@ -187,10 +217,7 @@ class _AppShellState extends State<AppShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) {
-                setState(() => _index = i);
-                shellTab.value = i;
-              },
+        onDestinationSelected: _select,
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
