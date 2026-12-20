@@ -281,7 +281,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (Platform.isIOS) deviceControls.resetBrightness(); // system-wide there, unlike Android
     } else if (state == AppLifecycleState.resumed && Platform.isIOS) {
       deviceControls.brightness().then((v) => _bri = v);
+      _afterLock();
     }
+  }
+
+  /// iPhone: locking the screen interrupts the audio session, and mpv comes back with a stale
+  /// audio clock, so it keeps dropping video frames to "catch up" (even at 1080p).
+  /// Reopening the sound output and re-seeking in place resyncs the two.
+  Future<void> _afterLock() async {
+    final e = _eng;
+    if (e == null || e.kind != 'mpv') return;
+    try {
+      await (e.mpv as dynamic).command(['ao-reload']);
+      _quiet(4);
+      await e.seek(pos);
+      _note('back from lock screen: sound output reopened');
+    } catch (_) {}
   }
 
   @override

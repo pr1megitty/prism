@@ -66,7 +66,9 @@ class MpvEngine implements PlayEngine {
       player,
       configuration: VideoControllerConfiguration(enableHardwareAcceleration: hardware),
     );
-    if (Platform.isWindows) _capSub = player.stream.videoParams.listen(_capToScreen);
+    if (Platform.isWindows || Platform.isIOS) {
+      _capSub = player.stream.videoParams.listen(_capToScreen);
+    }
   }
 
   late final Player player;
