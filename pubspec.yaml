@@ -25,3 +25,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+  # Open Font License: assets/fonts/OFL-*.txt
+  fonts:
+    - family: Archivo
+      fonts:
+        - asset: assets/fonts/Archivo-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf
