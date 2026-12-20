@@ -318,9 +318,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(24, 16, 24, 6),
-                child: Text('Choose a season', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 6),
+                child: Text('Choose a season', style: T.titleM),
               ),
               Flexible(
                 child: ListView(
@@ -337,13 +337,13 @@ class _SeriesScreenState extends State<SeriesScreen> {
                             style: TextStyle(
                               fontSize: 19,
                               fontWeight: r.lib != null && r.lib!.id == _season?.id ? FontWeight.w800 : FontWeight.w500,
-                              color: r.lib == null ? Colors.white54 : null,
+                              color: r.lib == null ? kText3 : null,
                             )),
                         trailing: r.lib != null
                             ? null
                             : (st[r.n] ?? 0) >= 2
                                 ? Text(_statusText(st[r.n]),
-                                    style: const TextStyle(color: Colors.white54, fontSize: 13))
+                                    style: const TextStyle(color: kText3, fontSize: 13))
                                 : _sr == null
                                     ? null
                                     : IconButton.filledTonal(
@@ -413,15 +413,15 @@ class _SeriesScreenState extends State<SeriesScreen> {
           _chip(Text(s.officialRating!, style: const TextStyle(fontWeight: FontWeight.w600))),
         _chip(
           const Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.check, size: 16, color: Color(0xFF5EEAD4)),
+            Icon(Icons.check, size: 16, color: kDirect),
             SizedBox(width: 5),
-            Text('Direct Play', style: TextStyle(color: Color(0xFF5EEAD4), fontWeight: FontWeight.w600)),
+            Text('Direct Play', style: TextStyle(color: kDirect, fontWeight: FontWeight.w600)),
           ]),
-          bg: const Color(0xFF5EEAD4).withAlpha(30),
+          bg: kDirect.withAlpha(30),
         ),
         if (seerrStatus.isNotEmpty && _sr!.status != 5)
-          _chip(Text(seerrStatus, style: const TextStyle(color: Color(0xFFC4B5FD), fontWeight: FontWeight.w600)),
-              bg: const Color(0xFFC4B5FD).withAlpha(30)),
+          _chip(Text(seerrStatus, style: const TextStyle(color: kAccentLight, fontWeight: FontWeight.w600)),
+              bg: kAccentLight.withAlpha(30)),
       ],
     );
   }
@@ -446,18 +446,16 @@ class _SeriesScreenState extends State<SeriesScreen> {
   }
 
   Widget _playButton() => SizedBox(
-        height: 58,
+        height: 52,
         child: FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            textStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadiusControl)),
+            textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, fontFamily: kUiFont),
           ),
           onPressed: (_next ?? (_eps.isEmpty ? null : _eps.first)) == null
               ? null
               : () => _play(_next ?? _eps.first),
-          icon: const Icon(Icons.play_arrow_rounded, size: 30),
+          icon: const Icon(Icons.play_arrow_rounded, size: 26),
           label: Text(_playLabel),
         ),
       );
@@ -473,9 +471,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
           children: [
             busy
                 ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(icon, size: 28, color: on ? kAccent : null),
+                : Icon(icon, size: 28, color: on ? kAccentText : null),
             const SizedBox(height: 6),
-            Text(label, style: TextStyle(fontSize: 13, color: on ? kAccent : Colors.white70)),
+            Text(label, style: TextStyle(fontSize: 13, color: on ? kText1 : kText2)),
           ],
         ),
       ),
@@ -504,14 +502,14 @@ class _SeriesScreenState extends State<SeriesScreen> {
         Text(o,
             maxLines: _moreText ? null : 3,
             overflow: _moreText ? TextOverflow.visible : TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, height: 1.45, color: Colors.white70)),
+            style: const TextStyle(fontSize: 16, height: 1.45, color: kText2)),
         if (o.length > 140)
           GestureDetector(
             onTap: () => setState(() => _moreText = !_moreText),
             child: Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(_moreText ? 'Less' : 'More',
-                  style: TextStyle(color: kAccent, fontWeight: FontWeight.w700)),
+                  style: TextStyle(color: kAccentText, fontWeight: FontWeight.w700)),
             ),
           ),
       ],
@@ -540,10 +538,10 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 style: TextStyle(
                     fontSize: 20,
                     fontWeight: sel ? FontWeight.w800 : FontWeight.w500,
-                    color: sel ? Colors.white : Colors.white60)),
+                    color: sel ? Colors.white : kText2)),
             if (dropdown) ...[
               const SizedBox(width: 4),
-              Icon(Icons.keyboard_arrow_down, size: 22, color: sel ? Colors.white : Colors.white60),
+              Icon(Icons.keyboard_arrow_down, size: 22, color: sel ? Colors.white : kText2),
             ],
           ]),
         ),
@@ -568,7 +566,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: _tab == 0 ? FontWeight.w800 : FontWeight.w500,
-                        color: _tab == 0 ? Colors.white : Colors.white60)),
+                        color: _tab == 0 ? Colors.white : kText2)),
                 const SizedBox(width: 4),
                 const Icon(Icons.keyboard_arrow_down, size: 22),
               ]),
@@ -585,7 +583,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
     final mins = (e.runtimeTicks ?? 0) ~/ 600000000;
     final p = e.progress;
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(kRadiusArt),
       onTap: () => _play(e),
       onLongPress: () => _toggleEpisodeWatched(e),
       child: Padding(
@@ -598,7 +596,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(kRadiusArt),
                   child: Stack(fit: StackFit.expand, children: [
                     e.hasPrimary
                         ? Image.network(api.imageUrl(e.id, h: 300), fit: BoxFit.cover,
@@ -608,7 +606,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                       Align(
                         alignment: Alignment.bottomCenter,
                         child: LinearProgressIndicator(
-                            value: p, minHeight: 4, backgroundColor: Colors.black54, color: kAccent),
+                            value: p, minHeight: 3),
                       ),
                     Center(
                       child: Container(
@@ -629,13 +627,13 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   Text('${e.episodeNo ?? ''}. ${e.name}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Row(children: [
-                    if (mins > 0) Text('$mins min', style: const TextStyle(fontSize: 15, color: Colors.white54)),
+                    if (mins > 0) Text(fmtRuntime(Duration(minutes: mins)), style: T.caption.copyWith(fontSize: 13)),
                     if (e.played) ...[
                       const SizedBox(width: 10),
-                      const Icon(Icons.check_circle, size: 16, color: Colors.white54),
+                      const Icon(Icons.check_circle, size: 16, color: kText3),
                     ],
                   ]),
                   if (wide && (e.overview ?? '').isNotEmpty) ...[
@@ -643,7 +641,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                     Text(e.overview!,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, color: Colors.white60, height: 1.35)),
+                        style: const TextStyle(fontSize: 14, color: kText2, height: 1.35)),
                   ],
                 ],
               ),
@@ -661,7 +659,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
     if (_eps.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(32),
-        child: Center(child: Text('No episodes in this season yet', style: TextStyle(color: Colors.white54))),
+        child: Center(child: Text('No episodes in this season yet', style: TextStyle(color: kText3))),
       );
     }
     return Column(children: [for (final e in _eps) _episodeTile(e, wide)]);
@@ -687,7 +685,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   radius: 44,
                   backgroundColor: Colors.white10,
                   backgroundImage: p.hasImage ? NetworkImage(api.personImageUrl(p.id)) : null,
-                  child: p.hasImage ? null : const Icon(Icons.person, size: 36, color: Colors.white38),
+                  child: p.hasImage ? null : const Icon(Icons.person, size: 36, color: kText3),
                 ),
                 const SizedBox(height: 8),
                 Text(p.name,
@@ -700,7 +698,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                       maxLines: 1,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                      style: const TextStyle(fontSize: 11, color: kText3)),
               ]),
             ),
         ],
@@ -732,12 +730,12 @@ class _SeriesScreenState extends State<SeriesScreen> {
 
   Widget _backButton() => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: Material(
-            color: Colors.black38,
+            color: kBg.withValues(alpha: 0.55),
             shape: const CircleBorder(),
             child: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new, size: 20),
+              icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.maybePop(context),
             ),
           ),
@@ -786,9 +784,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_series.name, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, height: 1.05)),
+                Text(_series.name, style: display(38, weight: 780, width: 80, height: 1.0)),
                 const SizedBox(height: 10),
-                Text(_metaLine, style: const TextStyle(fontSize: 17, color: Colors.white60)),
+                Text(_metaLine, style: T.timecode.copyWith(fontSize: 15)),
                 const SizedBox(height: 16),
                 _chips(),
                 const SizedBox(height: 20),
@@ -813,7 +811,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
   Widget _wide() {
     final poster = _series.hasPrimary
         ? ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(kRadiusArt),
             child: Image.network(api.imageUrl(_series.id, h: 700), width: 240, fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox(width: 240, height: 360)),
           )
@@ -831,7 +829,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(kRadiusArt),
                     boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 24)],
                   ),
                   child: poster,
@@ -844,9 +842,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(_series.name,
-                            style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, height: 1.05)),
+                            style: display(52, weight: 780, width: 80, height: 1.0)),
                         const SizedBox(height: 10),
-                        Text(_metaLine, style: const TextStyle(fontSize: 17, color: Colors.white60)),
+                        Text(_metaLine, style: T.timecode.copyWith(fontSize: 15)),
                         const SizedBox(height: 14),
                         _chips(),
                         const SizedBox(height: 18),

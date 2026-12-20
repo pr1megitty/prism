@@ -57,6 +57,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+/// The status bar gap and, on phones and tablets, the PR1ME wordmark (the sidebar has the logo on desktop).
+class _TopBar extends StatelessWidget {
+  const _TopBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter(context), MediaQuery.paddingOf(context).top + 10, 64, 6),
+      child: SizedBox(
+        height: 44,
+        child: isWide(context)
+            ? null
+            : Row(children: [
+                Text('PR1ME', style: display(20, weight: 800, width: 80).copyWith(letterSpacing: 0.8)),
+              ]),
+      ),
+    );
+  }
+}
+
 /// The home banner. What it shows is decided by the admin (Settings > Admin > Home banner).
 class _Banner extends StatelessWidget {
   const _Banner({super.key});
@@ -66,16 +86,16 @@ class _Banner extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: serverConfigChanged,
       builder: (context, _, __) {
-        if (!serverConfig.loaded) return const SizedBox(height: 120);
         final c = serverConfig.hero;
-        switch (c.mode) {
-          case 'off':
-            return const SizedBox(height: 12);
-          case 'continue':
-            return const _ContinueHero();
-          default:
-            return _ExclusivesLoader(key: ValueKey('${c.toJson()}'), config: c);
-        }
+        if (serverConfig.loaded && c.mode == 'continue') return const _ContinueHero();
+        // Everything else sits under a top bar that leaves room for the avatar.
+        return Column(children: [
+          const _TopBar(),
+          if (!serverConfig.loaded)
+            const SizedBox(height: 120)
+          else if (c.mode != 'off')
+            _ExclusivesLoader(key: ValueKey('${c.toJson()}'), config: c),
+        ]);
       },
     );
   }
@@ -93,7 +113,6 @@ class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 800;
     return FutureBuilder<List<Item>>(
       future: _f,
       builder: (context, snap) {
@@ -149,8 +168,12 @@ class _ContinueHeroState extends State<_ContinueHero> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 800;
-    final h = (wide ? 380.0 : 300.0) * phoneScale(context);
+    final size = MediaQuery.sizeOf(context);
+    final h = switch (sizeClass(context)) {
+      SizeClass.compact => (size.width * 1.1).clamp(320.0, 480.0),
+      SizeClass.medium => 400.0,
+      _ => (size.height * 0.6).clamp(380.0, 560.0),
+    };
     return FutureBuilder<Item?>(
       future: _f,
       builder: (context, snap) {
@@ -158,101 +181,104 @@ class _ContinueHeroState extends State<_ContinueHero> {
           return Container(height: h, color: kSurface);
         }
         final item = snap.data;
-        if (item == null) return const SizedBox(height: 24);
+        if (item == null) return const _TopBar();
         return _hero(context, item, h);
       },
     );
   }
 
   Widget _hero(BuildContext context, Item item, double h) {
+    final compact = sizeClass(context) == SizeClass.compact;
     final isEp = item.type == 'Episode';
     final title = isEp ? (item.seriesName ?? item.name) : item.name;
-    final sub = isEp ? '${item.subtitle.split(' · ').first}  ·  ${item.name}' : item.subtitle;
+    final left = item.runtime - item.resumePosition;
+    final meta = [
+      if (isEp) item.subtitle.split(' · ').first,
+      if (!isEp && item.year != null) '${item.year}',
+      if (item.progress != null && left > const Duration(minutes: 1))
+        '${fmtRuntime(left)} left'
+      else if (item.runtime > Duration.zero)
+        fmtRuntime(item.runtime),
+    ].where((e) => e.isNotEmpty).join('  ·  ');
     final resumable = item.resumePosition > const Duration(seconds: 10);
-    final label = item.progress != null ? 'CONTINUE WATCHING' : 'FEATURED';
+    final label = item.progress != null ? 'Continue watching' : 'Featured';
     final img = item.hasBackdrop || item.hasPrimary
         ? api.imageUrl(item.id, type: item.hasBackdrop ? 'Backdrop' : 'Primary', h: 900)
         : null;
+    final g = gutter(context);
+    final align = compact ? CrossAxisAlignment.center : CrossAxisAlignment.start;
 
     return SizedBox(
       height: h,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Container(color: kSurface),
+          ColoredBox(color: kSurface),
           if (img != null)
             Image.network(img,
                 fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
+                alignment: compact ? Alignment.center : Alignment.topCenter,
                 errorBuilder: (_, __, ___) => const SizedBox()),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [kBg.withAlpha(235), kBg.withAlpha(120), Colors.transparent],
-                stops: const [0, 0.5, 1],
+          // scrims: only what the text needs
+          if (!compact)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [kBg.withValues(alpha: 0.95), kBg.withValues(alpha: 0.55), kBg.withValues(alpha: 0)],
+                  stops: const [0, 0.42, 0.78],
+                ),
               ),
             ),
-          ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Colors.transparent, kBg],
-                stops: [0.6, 1],
+                colors: [Colors.black.withValues(alpha: 0.45), Colors.transparent, Colors.transparent, kBg],
+                stops: [0, 0.22, compact ? 0.42 : 0.55, 1],
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 28),
+            padding: EdgeInsets.fromLTRB(g, 0, g, compact ? 20 : 32),
             child: Align(
-              alignment: Alignment.bottomLeft,
+              alignment: compact ? Alignment.bottomCenter : Alignment.bottomLeft,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: align,
                   children: [
-                    Text(label,
-                        style: TextStyle(
-                            color: kAccent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.4)),
+                    Text(label.toUpperCase(), style: T.overline),
                     const SizedBox(height: 6),
-                    Text(title,
+                    Text(title.toUpperCase(),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-                    if (sub.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(sub, style: const TextStyle(color: Colors.white70)),
-                      ),
-                    if ((item.overview ?? '').isNotEmpty)
+                        textAlign: compact ? TextAlign.center : TextAlign.start,
+                        style: display(compact ? 36 : 48, weight: 780, width: 78, height: 0.98)),
+                    if (meta.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(item.overview!,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white60, height: 1.4)),
+                        child: Text(meta, style: T.timecode),
                       ),
-                    const SizedBox(height: 16),
+                    if (!compact && (item.overview ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(item.overview!, maxLines: 3, overflow: TextOverflow.ellipsis, style: T.body),
+                      ),
+                    const SizedBox(height: 18),
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         if (item.isPlayable)
                           FilledButton.icon(
                             onPressed: () => _play(context, item),
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: Text(resumable ? 'Resume' : 'Play'),
-                            style: FilledButton.styleFrom(minimumSize: const Size(130, 46)),
                           ),
-                        if (item.isPlayable) const SizedBox(width: 12),
+                        if (item.isPlayable) const SizedBox(width: 10),
                         OutlinedButton(
                           onPressed: () => openItem(context, item),
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(110, 46)),
                           child: Text(item.isPlayable ? 'Details' : 'Open'),
                         ),
                       ],

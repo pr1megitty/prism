@@ -79,7 +79,7 @@ class _PosterCardState extends State<PosterCard> {
     final second = widget.showType
         ? [if (item.year != null) '${item.year}', item.typeLabel].join(' · ')
         : left != null && left > const Duration(minutes: 1)
-            ? [if (item.subtitle.isNotEmpty) item.subtitle, '${fmtRuntime(left)} left'].join(' · ')
+            ? ['${fmtRuntime(left)} left', if (item.subtitle.isNotEmpty) item.subtitle].join(' · ')
             : item.subtitle;
     return SizedBox(
       width: w,
@@ -531,4 +531,37 @@ class SubPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The top bar of pages that open over artwork: transparent, with a 44 px back button on a dark disc.
+PreferredSizeWidget overlayBar(BuildContext context) => AppBar(
+      backgroundColor: Colors.transparent,
+      automaticallyImplyLeading: false,
+      leading: Navigator.canPop(context)
+          ? Center(
+              child: IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded),
+                style: IconButton.styleFrom(
+                  backgroundColor: kBg.withValues(alpha: 0.55),
+                  foregroundColor: kText1,
+                  fixedSize: const Size(44, 44),
+                ),
+              ),
+            )
+          : null,
+    );
+
+/// Grid of portrait posters: columns about 1.2 poster widths wide, each cell tall enough for
+/// the poster and its two text lines at the current text size.
+SliverGridDelegate posterGrid(BuildContext context) {
+  final max = posterWidth(context) * 1.2;
+  final ts = MediaQuery.textScalerOf(context);
+  return SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: max,
+    mainAxisExtent: max * 1.5 + 8 + (ts.scale(13) + ts.scale(12)) * 1.45 + 6,
+    crossAxisSpacing: 12,
+    mainAxisSpacing: 16,
+  );
 }

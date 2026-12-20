@@ -114,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const Text(
                         'Curated movies & series, ready when you are.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 15, color: Colors.white60),
+                        style: TextStyle(fontSize: 15, color: kText2),
                       ),
                       const SizedBox(height: 14),
                       Center(
@@ -126,14 +126,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           child: const Text(
                             'Members only · Please do not share your account',
-                            style: TextStyle(fontSize: 12, color: Colors.white54),
+                            style: TextStyle(fontSize: 12, color: kText3),
                           ),
                         ),
                       ),
                       const SizedBox(height: 26),
-                      const Text('Please sign in',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      Text('Sign in to your server', textAlign: TextAlign.center, style: T.titleM),
                       const SizedBox(height: 18),
                       TextField(
                         controller: _server,

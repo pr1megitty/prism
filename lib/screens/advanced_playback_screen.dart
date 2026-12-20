@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
 import '../settings.dart';
+import '../theme.dart';
 
 /// Decoder and engine options. Administrators only: a wrong choice here can break playback.
 class AdvancedPlaybackScreen extends StatefulWidget {
@@ -31,11 +32,11 @@ class _AdvancedPlaybackScreenState extends State<AdvancedPlaybackScreen> {
               Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               if (badge != null) ...[
                 const SizedBox(width: 8),
-                Text(badge, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                Text(badge, style: const TextStyle(fontSize: 11, color: kText3)),
               ],
             ]),
             const SizedBox(height: 4),
-            Text(help, style: const TextStyle(color: Colors.white60, fontSize: 13)),
+            Text(help, style: const TextStyle(color: kText2, fontSize: 13)),
             const SizedBox(height: 6),
             DropdownButton<T>(
               isExpanded: true,

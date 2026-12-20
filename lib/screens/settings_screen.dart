@@ -62,7 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (var i = 0; i < children.length; i++) {
       rows.add(children[i]);
       if (i != children.length - 1) {
-        rows.add(const Divider(height: 1, indent: 16, color: Colors.white10));
+        rows.add(const Divider(height: 1, indent: 16));
       }
     }
     return Padding(
@@ -72,16 +72,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text(title.toUpperCase(),
-                style: TextStyle(
-                    color: kAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4)),
+            child: Text(title, style: T.label.copyWith(color: kText3)),
           ),
           Material(
             color: kSurface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(kRadius),
             clipBehavior: Clip.antiAlias,
             child: Column(children: rows),
           ),
@@ -286,7 +281,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text('Playback settings apply the next time you open a video.',
-                style: TextStyle(color: Colors.white38, fontSize: 12)),
+                style: TextStyle(color: kText3, fontSize: 12)),
           ),
         ],
       ),

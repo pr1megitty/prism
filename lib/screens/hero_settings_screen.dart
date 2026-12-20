@@ -164,7 +164,7 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                 padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
                 child: Text(
                   'Everyone who uses this server sees the banner you choose here.',
-                  style: TextStyle(color: Colors.white60, height: 1.4),
+                  style: TextStyle(color: kText2, height: 1.4),
                 ),
               ),
               _label('What to show'),
@@ -178,7 +178,7 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                     subtitle: Text(m.$3),
                     trailing: Icon(
                         _c.mode == m.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                        color: _c.mode == m.$1 ? kAccent : Colors.white38),
+                        color: _c.mode == m.$1 ? kAccent : kText3),
                     onTap: () => setState(() {
                       _c = _c.copyWith(mode: m.$1);
                       _error = null;
@@ -196,7 +196,7 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                         const Text(
                           'Favourite the titles you want on the banner in your own account, then press the button. '
                           'PR1ME saves that list on the server for everyone.',
-                          style: TextStyle(color: Colors.white60, height: 1.4),
+                          style: TextStyle(color: kText2, height: 1.4),
                         ),
                         const SizedBox(height: 14),
                         FilledButton.icon(

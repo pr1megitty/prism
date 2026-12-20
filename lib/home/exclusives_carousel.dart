@@ -60,8 +60,6 @@ class ExclusivesCarousel extends StatefulWidget {
 class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProviderStateMixin {
   late final AnimationController _move =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
-  late final AnimationController _shine =
-      AnimationController(vsync: this, duration: const Duration(seconds: 3));
 
   double _from = 0, _to = 0;
   Timer? _timer;
@@ -75,32 +73,20 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
   @override
   void initState() {
     super.initState();
-    shellTab.addListener(_onTab);
-    _onTab();
     if (widget.autoplaySec > 0 && _n > 1) {
       final ms = math.max(1500, widget.autoplaySec * 1000);
       _timer = Timer.periodic(Duration(milliseconds: ms), (_) {
-        if (!mounted || _hover || shellTab.value != 0) return;
+        // rests while you point at it, while Home is hidden, and when the system asks for less motion
+        if (!mounted || _hover || shellTab.value != 0 || Motion.reduced(context)) return;
         _go(1);
       });
     }
   }
 
-  void _onTab() {
-    // the shimmer only runs while Home is showing
-    if (shellTab.value == 0) {
-      if (!_shine.isAnimating) _shine.repeat();
-    } else {
-      _shine.stop();
-    }
-  }
-
   @override
   void dispose() {
-    shellTab.removeListener(_onTab);
     _timer?.cancel();
     _move.dispose();
-    _shine.dispose();
     super.dispose();
   }
 
@@ -120,15 +106,14 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
             height: 1,
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: left
-                    ? const [Colors.transparent, Color(0xFFE0A420)]
-                    : const [Color(0xFFE0A420), Colors.transparent],
+                colors: left ? const [Colors.transparent, kGold] : const [kGold, Colors.transparent],
               ),
             ),
           ),
         ),
       );
 
+  /// Static warm gold, as the jellyfin-tbd-exclusive-style heading looks at rest: no shimmer.
   Widget _heading() {
     const letter = 22 * 0.42;
     return Padding(
@@ -140,35 +125,23 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
           const SizedBox(width: 18),
           Flexible(
             flex: 0,
-            child: AnimatedBuilder(
-              animation: _shine,
-              builder: (context, _) => ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (rect) => const LinearGradient(
-                  colors: [
-                    Color(0xFFC98A0B),
-                    Color(0xFFFFD75E),
-                    Color(0xFFFFF6C8),
-                    Color(0xFFFFD75E),
-                    Color(0xFFC98A0B),
-                  ],
-                  stops: [0, 0.25, 0.5, 0.75, 1],
-                  tileMode: TileMode.repeated,
-                ).createShader(Rect.fromLTWH(
-                    -_shine.value * 2 * rect.width, 0, 2 * rect.width, rect.height)),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: letter),
-                  child: Text(
-                    widget.heading.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: letter,
-                      color: Colors.white,
-                      shadows: [Shadow(color: Color(0x8CFFC83C), blurRadius: 6)],
-                    ),
+            child: ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [kGoldLight, kGold],
+              ).createShader(rect),
+              child: Padding(
+                padding: const EdgeInsets.only(left: letter),
+                child: Text(
+                  widget.heading.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: display(22, weight: 800, width: 100).copyWith(
+                    letterSpacing: letter,
+                    color: Colors.white,
+                    shadows: const [Shadow(color: Color(0x59FFC83C), blurRadius: 6)],
                   ),
                 ),
               ),
@@ -232,19 +205,19 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
                       width: cardW,
                       height: cardH - metaH,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(kRadiusArt),
                         boxShadow: const [
                           BoxShadow(color: Color(0x8C000000), blurRadius: 18, offset: Offset(0, 6)),
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(kRadiusArt),
                         child: Image.network(
                           api.imageUrl(it.id, h: 560),
                           fit: BoxFit.cover,
                           cacheWidth: (cardW * 2).round(),
                           gaplessPlayback: true,
-                          errorBuilder: (_, __, ___) => Container(color: Colors.white10),
+                          errorBuilder: (_, __, ___) => ColoredBox(color: kSurface),
                         ),
                       ),
                     ),

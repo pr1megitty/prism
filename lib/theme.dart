@@ -495,6 +495,5 @@ ThemeData buildTheme() {
   );
 }
 
-/// Kept for the few layouts that still size by device class. Layout is no longer shrunk on phones:
-/// text is scaled once in main.dart and posters use [posterWidth].
-double phoneScale(BuildContext c) => 1.0;
+//// Banner heights on phones: the admin sets one height for every device, phones show 82 % of it.
+double phoneScale(BuildContext c) => MediaQuery.sizeOf(c).shortestSide < 600 ? 0.82 : 1.0;
