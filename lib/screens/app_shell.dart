@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/jellyfin_api.dart';
 import '../theme.dart';
@@ -48,6 +51,21 @@ final _phone = _all.where((d) => d.page != Pages.leaderboard && d.page != Pages.
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   DateTime? _left; // when the app went to the background
+  DateTime? _backAt; // Android: when back was pressed on the main screen
+
+  /// Android: the first back press only warns, a second one within 2 s leaves the app.
+  void _onBack(bool didPop, Object? _) {
+    if (didPop) return;
+    final now = DateTime.now();
+    if (_backAt != null && now.difference(_backAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _backAt = now;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Press back again to exit'), duration: Duration(seconds: 2)));
+  }
 
   @override
   void initState() {
@@ -105,11 +123,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     // The theme's page background (solid, gradient or glow) sits behind every main tab.
-    return DecoratedBox(
-      decoration: pageBackground(),
-      child: Theme(
-        data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
-        child: _shell(context),
+    return PopScope(
+      canPop: !Platform.isAndroid,
+      onPopInvokedWithResult: _onBack,
+      child: DecoratedBox(
+        decoration: pageBackground(),
+        child: Theme(
+          data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
+          child: _shell(context),
+        ),
       ),
     );
   }

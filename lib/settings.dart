@@ -27,8 +27,8 @@ class AppSettings {
   /// Which version of a movie to play when the library has several: auto | best.
   String versionPref = 'auto';
 
-  /// Copy colours and shape from the server's PR1ME Jelly Theme plugin.
-  bool syncTheme = true;
+  /// Copy colours and shape from the server's PR1ME Jelly Theme plugin. Off until the user turns it on.
+  bool syncTheme = false;
 
   /// Text size multiplier for the whole app.
   double textScale = 1.0;
@@ -73,7 +73,7 @@ class AppSettings {
     androidDecoder = _p.getString('androidDecoder') ?? 'auto';
     androidEngine = _p.getString('androidEngine') ?? 'auto';
     versionPref = _p.getString('versionPref') ?? 'auto';
-    syncTheme = _p.getBool('syncTheme') ?? true;
+    syncTheme = _p.getBool('syncThemeOptIn') ?? false; // new key: older installs saved true without asking
     textScale = _p.getDouble('textScale') ?? 1.0;
     textScaleN.value = textScale;
     subCustom = _p.getBool('subCustom') ?? false;
@@ -94,7 +94,7 @@ class AppSettings {
     await _p.setString('androidDecoder', androidDecoder);
     await _p.setString('androidEngine', androidEngine);
     await _p.setString('versionPref', versionPref);
-    await _p.setBool('syncTheme', syncTheme);
+    await _p.setBool('syncThemeOptIn', syncTheme);
     await _p.setDouble('textScale', textScale);
     await _p.setBool('subCustom', subCustom);
     await _p.setString('subLocal', jsonEncode(subLocal.toJson()));

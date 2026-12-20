@@ -117,11 +117,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-            child: Row(children: [
-              Expanded(child: Text('Settings', style: T.titleL)),
-              UserAvatar(size: 40, tooltip: 'Change profile picture', onTap: () => changeAvatar(context)),
-            ]),
+            child: Text('Settings', style: T.titleL),
           ),
+          _section('Profile', [
+            ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              leading: UserAvatar(size: 72, tooltip: 'Change profile picture', onTap: () => changeAvatar(context)),
+              title: Text(api.userName ?? '', style: T.titleM),
+              subtitle: Text(api.server),
+            ),
+            ListTile(
+              leading: const Icon(Icons.account_circle_outlined),
+              title: const Text('Profile picture'),
+              subtitle: const Text('Change or remove it. Saved on your Jellyfin server'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: () => changeAvatar(context),
+            ),
+          ]),
           // Phones and tablets: History and Leaderboard live here instead of in the tab bar.
           if (!isWide(context))
             _section('You', [
@@ -262,18 +274,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ]),
           _section('Account', [
             ListTile(
-              leading: const UserAvatar(size: 28),
-              title: Text(api.userName ?? ''),
-              subtitle: Text(api.server),
-            ),
-            ListTile(
-              leading: const Icon(Icons.account_circle_outlined),
-              title: const Text('Profile picture'),
-              subtitle: const Text('Change or remove it. Saved on your Jellyfin server'),
-              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
-              onTap: () => changeAvatar(context),
-            ),
-            ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Sign out'),
               onTap: _signOut,
@@ -281,7 +281,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.16.1'),
+              title: Text('PR1ME 0.16.2'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
           ]),
