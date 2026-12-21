@@ -60,10 +60,9 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     Color(0xFF1B0A10),
   ];
 
-  late Color _accent, _bg, _from, _to, _glow;
+  late Color _accent, _bg, _from, _to;
   late String _mode;
-  late bool _glowFollows;
-  late double _glowStrength, _glass, _radius;
+  late double _glass, _radius;
 
   @override
   void initState() {
@@ -73,10 +72,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     _bg = p.bg;
     _from = p.gradFrom;
     _to = p.gradTo;
-    _glow = p.glow;
-    _mode = p.bgMode;
-    _glowFollows = p.glow == p.accent;
-    _glowStrength = p.glowStrength == 0 ? 0.08 : p.glowStrength.clamp(0.0, 0.12);
+    _mode = p.bgMode == 'gradient' ? 'gradient' : 'solid'; // no glow in PR1ME's own theme
     _glass = p.glassAlpha.clamp(0.04, 0.10);
     _radius = p.radius.clamp(0.0, 20.0);
     _preview();
@@ -88,9 +84,9 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
         bg: _bg,
         gradFrom: _from,
         gradTo: _to,
-        glowFollowsAccent: _glowFollows,
-        glow: _glow,
-        glowStrength: _glowStrength,
+        glowFollowsAccent: true,
+        glow: _accent,
+        glowStrength: 0,
         glass: _glass,
         radius: _radius,
       );
@@ -123,8 +119,6 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
         _from = d.gradFrom;
         _to = d.gradTo;
         _mode = d.bgMode;
-        _glowFollows = true;
-        _glowStrength = 0.08;
         _glass = d.glassAlpha;
         _radius = d.radius;
       });
@@ -209,7 +203,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
         _group([
           Seg<String>(
             value: _mode,
-            options: const [('solid', Text('Solid')), ('glow', Text('Glow')), ('gradient', Text('Gradient'))],
+            options: const [('solid', Text('Solid')), ('gradient', Text('Gradient'))],
             onChanged: (v) => _set(() => _mode = v),
           ),
           const SizedBox(height: 14),
@@ -225,18 +219,6 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
             Text('To (bottom)', style: T.caption),
             const SizedBox(height: 6),
             _HexField(value: _to, onChanged: (c) => _set(() => _to = c)),
-          ],
-          if (_mode == 'glow') ...[
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Glow follows the accent colour'),
-              value: _glowFollows,
-              onChanged: (v) => _set(() => _glowFollows = v),
-            ),
-            if (!_glowFollows) _HexField(value: _glow, onChanged: (c) => _set(() => _glow = c)),
-            _slider('Glow strength', _glowStrength, 0, 0.12, (v) => '${(v * 100).round()} %',
-                (v) => _set(() => _glowStrength = v)),
           ],
         ]),
         _label('Shape and surfaces'),

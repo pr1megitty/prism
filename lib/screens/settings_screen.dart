@@ -232,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ListTile(
               leading: const Icon(Icons.palette_outlined),
               title: const Text('Customize'),
-              subtitle: const Text('Accent, background, glow, surfaces and corners, with a live preview'),
+              subtitle: const Text('Accent, background, surfaces and corners, with a live preview'),
               trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
               onTap: _customize,
             ),
