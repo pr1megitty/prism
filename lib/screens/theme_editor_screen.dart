@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
+import '../widgets/colour_picker.dart';
 import '../widgets/seg.dart';
 
 /// PR1ME's own theme, with the options of the PR1ME Jelly Theme plugin (no gradient angle,
@@ -164,7 +165,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
             Semantics(
               button: true,
               selected: c.toARGB32() == value.toARGB32(),
-              label: _hexOf(c),
+              label: hexOf(c),
               child: InkResponse(
                 onTap: () => onPick(c),
                 radius: 22,
@@ -182,6 +183,8 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
                 ),
               ),
             ),
+          // any colour: the picker fills in the hex code below
+          ColourPickerButton(value: value, onPicked: onPick),
         ],
       );
 
@@ -275,8 +278,6 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     );
   }
 }
-
-String _hexOf(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
 /// A miniature Home: banner button, posters with progress, a chip, a switch and a card,
 /// drawn with the live palette.
@@ -384,12 +385,12 @@ class _HexField extends StatefulWidget {
 }
 
 class _HexFieldState extends State<_HexField> {
-  late final TextEditingController _t = TextEditingController(text: _hexOf(widget.value));
+  late final TextEditingController _t = TextEditingController(text: hexOf(widget.value));
 
   @override
   void didUpdateWidget(_HexField old) {
     super.didUpdateWidget(old);
-    final h = _hexOf(widget.value);
+    final h = hexOf(widget.value);
     if (old.value != widget.value && _t.text.toUpperCase() != h) _t.text = h;
   }
 
@@ -406,6 +407,10 @@ class _HexFieldState extends State<_HexField> {
         decoration: InputDecoration(
           labelText: '#RRGGBB',
           counterText: '',
+          suffixIcon: Padding(
+            padding: const EdgeInsets.all(8),
+            child: ColourPickerButton(value: widget.value, onPicked: widget.onChanged, size: 28),
+          ),
           prefixIcon: Padding(
             padding: const EdgeInsets.all(12),
             child: Container(
