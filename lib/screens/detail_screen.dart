@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -128,6 +129,8 @@ class _DetailScreenState extends State<DetailScreen> {
         if (item.officialRating != null) _chip(item.officialRating!, outlined: true),
         if (item.runtimeTicks != null)
           Text(fmtRuntime(item.runtime), style: const TextStyle(color: kText2, fontSize: 15)),
+        if (item.runtimeTicks != null && item.runtime > item.resumePosition)
+          _EndsAt(item.runtime - item.resumePosition),
         if (item.communityRating != null)
           Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFC857)),
@@ -483,5 +486,38 @@ class _DetailScreenState extends State<DetailScreen> {
         ),
       ),
     );
+  }
+}
+
+/// "Ends at 10:42 PM": now plus what is left to watch, in the device's 12/24-hour format.
+/// Ticks every 30 s so it stays right while the page is open.
+class _EndsAt extends StatefulWidget {
+  final Duration left;
+  const _EndsAt(this.left);
+  @override
+  State<_EndsAt> createState() => _EndsAtState();
+}
+
+class _EndsAtState extends State<_EndsAt> {
+  late final Timer _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _t.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final end = TimeOfDay.fromDateTime(DateTime.now().add(widget.left));
+    final text = MaterialLocalizations.of(context).formatTimeOfDay(end,
+        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    return Text('Ends at $text', style: const TextStyle(color: kText2, fontSize: 15));
   }
 }

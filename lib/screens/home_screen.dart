@@ -36,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
             loader: api.resume,
             wide: true,
             removable: true,
+            playDirect: true,
           ),
           ItemRow(title: 'Libraries', loader: api.views, wide: true),
           FutureBuilder<List<Item>>(

@@ -281,31 +281,6 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
     );
   }
 
-  Widget _arrow(bool left) => Positioned(
-        left: left ? 8 : null,
-        right: left ? null : 8,
-        top: 0,
-        bottom: 0,
-        child: Center(
-          child: AnimatedOpacity(
-            opacity: _hover ? 1 : 0,
-            duration: const Duration(milliseconds: 150),
-            child: IgnorePointer(
-              ignoring: !_hover,
-              child: IconButton(
-                onPressed: () => _go(left ? -1 : 1),
-                icon: Icon(left ? Icons.chevron_left : Icons.chevron_right, size: 26),
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0x73000000),
-                  foregroundColor: Colors.white,
-                  fixedSize: const Size(41.6, 41.6),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     if (_n == 0) return const SizedBox.shrink();
@@ -350,7 +325,6 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
                       return Stack(
                         children: [
                           for (final e in entries) _poster(e.$2, e.$1, cardW, cardH, first, next),
-                          if (_n > 1 && w > 500) ...[_arrow(true), _arrow(false)],
                         ],
                       );
                     },

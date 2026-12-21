@@ -1,9 +1,12 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
 import '../screens/detail_screen.dart';
 import '../screens/list_screen.dart';
+import '../screens/player_screen.dart';
 import '../screens/series_screen.dart';
 import '../theme.dart';
 
@@ -47,9 +50,11 @@ class PosterCard extends StatefulWidget {
   final VoidCallback? onLongPress;
   final bool showType; // show "2002 · Movie" under the title
   final bool forceWide; // 16:9 even for a movie (its backdrop), so a mixed row stays one height
+  final bool playDirect; // Continue watching: a tap resumes playback instead of opening Details
   const PosterCard({
     super.key,
     required this.item,
+    this.playDirect = false,
     this.width = 130,
     this.onLongPress,
     this.showType = false,
@@ -63,7 +68,17 @@ class PosterCard extends StatefulWidget {
 class _PosterCardState extends State<PosterCard> {
   bool _hover = false, _focus = false, _down = false;
 
-  void _open() => openItem(context, widget.item);
+  void _open() {
+    if (!widget.playDirect) return openItem(context, widget.item);
+    final r = widget.item.resumePosition;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PlayerScreen(item: widget.item, start: r > const Duration(seconds: 10) ? r : Duration.zero),
+      ),
+    ).then((_) => libraryChanged.value++);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +114,7 @@ class _PosterCardState extends State<PosterCard> {
           onSecondaryTap: widget.onLongPress,
           child: Semantics(
             button: true,
-            label: item.name,
+            label: widget.playDirect ? 'Play ${item.name}' : item.name,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -179,7 +194,37 @@ class _PosterCardState extends State<PosterCard> {
                   child: LinearProgressIndicator(value: item.progress, minHeight: 3),
                 ),
               ),
+            if (widget.playDirect)
+              Center(
+                child: AnimatedOpacity(
+                  opacity: _hover || _focus ? 1 : 0,
+                  duration: Motion.standard,
+                  child: const _GlassPlay(),
+                ),
+              ),
           ],
+        ),
+      );
+}
+
+/// Frosted round play button shown over a Continue watching card on hover.
+class _GlassPlay extends StatelessWidget {
+  const _GlassPlay();
+
+  @override
+  Widget build(BuildContext context) => ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.38)),
+            ),
+            child: const Icon(Icons.play_arrow_rounded, size: 32, color: Colors.white),
+          ),
         ),
       );
 }
@@ -243,12 +288,14 @@ class ItemRow extends StatefulWidget {
   final Future<List<Item>> Function() loader;
   final bool wide; // only used for the loading placeholder size
   final bool removable; // press and hold offers "Remove from Continue watching"
+  final bool playDirect; // a tap plays instead of opening Details
   const ItemRow({
     super.key,
     required this.title,
     required this.loader,
     this.wide = false,
     this.removable = false,
+    this.playDirect = false,
   });
 
   @override
@@ -348,6 +395,7 @@ class _ItemRowState extends State<ItemRow> {
                   forceWide: widget.wide,
                   width: posterWidth(context),
                   onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
+                  playDirect: widget.playDirect,
                 ),
               ),
             ),
