@@ -8,10 +8,10 @@ import 'package:flutter/services.dart';
 class DeviceControls {
   static const MethodChannel _ch = MethodChannel('prism/device');
 
-  bool get available => Platform.isAndroid;
+  /// Phones: the player's volume is the phone's media volume. Windows keeps its own.
+  bool get available => Platform.isAndroid || Platform.isIOS;
 
-  /// iPhone has brightness (system-wide) but no app control of the phone's volume.
-  bool get _brightness => Platform.isAndroid || Platform.isIOS;
+  bool get _brightness => available;
 
   Future<double> volume() async {
     if (!available) return 1;

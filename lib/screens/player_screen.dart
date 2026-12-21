@@ -1140,7 +1140,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   void _setVolumeLevel(double v) {
     _vol = v;
-    if (_android) {
+    if (deviceControls.available) {
       deviceControls.setVolume(v);
     } else {
       _eng?.setVolume(v * 100);
@@ -1152,6 +1152,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final left = d.localPosition.dx < width / 2;
     // left side = brightness (phones only), right side = volume
     _dragKind = left ? (isPhone ? 'brightness' : null) : 'volume';
+    // the volume buttons may have moved it since the last swipe
+    if (_dragKind == 'volume' && deviceControls.available) {
+      deviceControls.volume().then((v) => _vol = v);
+    }
   }
 
   void _dragUpdate(DragUpdateDetails d, double height) {

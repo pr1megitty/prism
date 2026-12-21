@@ -6,6 +6,7 @@ import '../settings.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
 import '../widgets/media_widgets.dart';
+import '../widgets/prime_intro.dart';
 import 'history_screen.dart';
 import 'leaderboard_screen.dart';
 import 'login_screen.dart';
@@ -107,6 +108,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _signOut() async {
     await api.logout();
+    PrimeIntro.seen = false; // play the intro again on the sign-in screen
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -315,7 +317,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.16.4'),
+              title: Text('PR1ME 0.16.5'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
           ]),

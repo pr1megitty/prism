@@ -1,4 +1,6 @@
+import AVFoundation
 import Flutter
+import MediaPlayer
 import UIKit
 
 @main
@@ -21,11 +23,33 @@ import UIKit
   /// level from before the first swipe is put back when the player closes ("resetBrightness").
   private var savedBrightness: CGFloat?
 
+  /// The player's volume swipe moves the phone's media volume. iOS only allows that through
+  /// MPVolumeView's slider; the view sits off-screen, which also hides the system volume pop-up.
+  private let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 1, height: 1))
+
+  private func setSystemVolume(_ v: Float) {
+    if volumeView.superview == nil {
+      let window = UIApplication.shared.connectedScenes
+        .compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+      window?.addSubview(volumeView)
+    }
+    // the slider exists only after the view is laid out
+    DispatchQueue.main.async {
+      self.volumeView.subviews.compactMap { $0 as? UISlider }.first?.value = v
+    }
+  }
+
   private func deviceChannel(_ messenger: FlutterBinaryMessenger) {
     let ch = FlutterMethodChannel(name: "prism/device", binaryMessenger: messenger)
     ch.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return result(nil) }
       switch call.method {
+      case "getVolume":
+        result(Double(AVAudioSession.sharedInstance().outputVolume))
+      case "setVolume":
+        let v = (call.arguments as? [String: Any])?["value"] as? Double ?? 0.5
+        self.setSystemVolume(Float(v))
+        result(nil)
       case "getBrightness":
         result(Double(UIScreen.main.brightness))
       case "setBrightness":

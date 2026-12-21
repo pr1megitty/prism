@@ -4,6 +4,7 @@ import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
+import '../widgets/prime_intro.dart';
 import 'app_shell.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -64,7 +65,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // the intro sits over the form, which stays laid out underneath
+    return PrimeIntro(
+      child: Scaffold(
       body: Container(
         decoration: BoxDecoration(
           gradient: RadialGradient(
@@ -208,6 +211,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
