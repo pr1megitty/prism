@@ -75,7 +75,10 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     _mode = p.bgMode == 'gradient' ? 'gradient' : 'solid'; // no glow in PR1ME's own theme
     _glass = p.glassAlpha.clamp(0.04, 0.10);
     _radius = p.radius.clamp(0.0, 20.0);
-    _preview();
+    // not during this build: changing the palette rebuilds the app
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _preview();
+    });
   }
 
   Palette get _draft => customPalette(

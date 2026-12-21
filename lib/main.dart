@@ -38,16 +38,45 @@ class PrismScrollBehavior extends MaterialScrollBehavior {
       };
 }
 
-class PrismApp extends StatelessWidget {
+/// Colours are read from the global palette all over the app, so a new palette has to reach
+/// every widget. Re-keying the app did that but also threw away every open page (back to Home).
+/// Instead mark every element for rebuild after the frame: pages and their state stay.
+void repaintEverything() {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    void mark(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(mark);
+  });
+  WidgetsBinding.instance.scheduleFrame();
+}
+
+class PrismApp extends StatefulWidget {
   const PrismApp({super.key});
+  @override
+  State<PrismApp> createState() => _PrismAppState();
+}
+
+class _PrismAppState extends State<PrismApp> {
+  @override
+  void initState() {
+    super.initState();
+    paletteVersion.addListener(repaintEverything);
+  }
+
+  @override
+  void dispose() {
+    paletteVersion.removeListener(repaintEverything);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: paletteVersion,
-      builder: (context, version, _) => KeyedSubtree(
-        key: ValueKey('palette$version'),
-        child: MaterialApp(
+      builder: (context, version, _) => MaterialApp(
           title: 'PR1ME',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
@@ -61,7 +90,6 @@ class PrismApp extends StatelessWidget {
           ),
           home: api.isLoggedIn ? const AppShell() : const LoginScreen(),
         ),
-      ),
     );
   }
 }
