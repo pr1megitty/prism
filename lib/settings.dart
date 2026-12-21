@@ -30,6 +30,10 @@ class AppSettings {
   /// Copy colours and shape from the server's PR1ME Jelly Theme plugin. Off until the user turns it on.
   bool syncTheme = false;
 
+  /// PR1ME's own theme, made in Settings > Appearance > Customize. Kept on this device only.
+  bool customTheme = false;
+  String? customPalette; // Palette JSON
+
   /// Text size multiplier for the whole app.
   double textScale = 1.0;
   final ValueNotifier<double> textScaleN = ValueNotifier<double>(1.0);
@@ -73,7 +77,9 @@ class AppSettings {
     androidDecoder = _p.getString('androidDecoder') ?? 'auto';
     androidEngine = _p.getString('androidEngine') ?? 'auto';
     versionPref = _p.getString('versionPref') ?? 'auto';
-    syncTheme = _p.getBool('syncThemeOptIn') ?? false; // new key: older installs saved true without asking
+    syncTheme = _p.getBool('syncThemeOptIn') ?? false;
+    customTheme = _p.getBool('customTheme') ?? false;
+    customPalette = _p.getString('customPalette'); // new key: older installs saved true without asking
     textScale = _p.getDouble('textScale') ?? 1.0;
     textScaleN.value = textScale;
     subCustom = _p.getBool('subCustom') ?? false;
@@ -95,6 +101,8 @@ class AppSettings {
     await _p.setString('androidEngine', androidEngine);
     await _p.setString('versionPref', versionPref);
     await _p.setBool('syncThemeOptIn', syncTheme);
+    await _p.setBool('customTheme', customTheme);
+    if (customPalette != null) await _p.setString('customPalette', customPalette!);
     await _p.setDouble('textScale', textScale);
     await _p.setBool('subCustom', subCustom);
     await _p.setString('subLocal', jsonEncode(subLocal.toJson()));

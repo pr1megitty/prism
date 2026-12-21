@@ -109,23 +109,25 @@ class _ExclusivesLoader extends StatefulWidget {
 }
 
 class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
-  late final Future<List<Item>> _f = loadHeroItems(widget.config);
+  late final Future<HeroLoad> _f = loadHero(widget.config);
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Item>>(
+    return FutureBuilder<HeroLoad>(
       future: _f,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return SizedBox(height: widget.config.height + 40);
         }
-        final items = snap.data ?? const <Item>[];
-        if (items.isEmpty) return const SizedBox(height: 16);
+        final r = snap.data;
+        if (r == null || r.items.isEmpty) return const SizedBox(height: 16);
         return ExclusivesCarousel(
-          items: items,
-          heading: widget.config.heading,
-          autoplaySec: widget.config.autoplay,
-          bannerHeight: widget.config.height * phoneScale(context),
+          items: r.items,
+          images: r.images,
+          names: r.names,
+          heading: r.config.heading,
+          autoplaySec: r.config.autoplay,
+          bannerHeight: r.config.height * phoneScale(context),
         );
       },
     );

@@ -12,8 +12,22 @@ import 'theme.dart';
 /// corner roundness) from the Jellyfin server, so PR1ME and the web UI match.
 /// The plugin publishes its settings as CSS variables at /pr1mejellytheme/theme.css.
 class ThemeSync {
+  /// The theme made on this device, or null. Never touches the server.
+  Palette? get custom {
+    final raw = settings.customPalette;
+    if (!settings.customTheme || raw == null) return null;
+    try {
+      return Palette.fromJson(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> loadCached() async {
-    if (!settings.syncTheme) return;
+    if (!settings.syncTheme) {
+      palette = custom ?? Palette.defaults;
+      return;
+    }
     try {
       final raw = (await SharedPreferences.getInstance()).getString('palette');
       if (raw != null) palette = Palette.fromJson(jsonDecode(raw) as Map);
@@ -23,8 +37,9 @@ class ThemeSync {
   /// Fetches the plugin's theme. Does nothing if the server does not have it.
   Future<void> refresh() async {
     if (api.server.isEmpty) return;
-    Palette next = Palette.defaults;
+    Palette next = custom ?? Palette.defaults;
     if (settings.syncTheme) {
+      next = Palette.defaults;
       try {
         final r = await http
             .get(Uri.parse('${api.server}/pr1mejellytheme/theme.css'))

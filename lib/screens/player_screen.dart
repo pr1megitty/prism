@@ -668,6 +668,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     'linear-downscaling': 'yes',
     'sigmoid-upscaling': 'yes',
     'hdr-compute-peak': 'auto',
+    // smooths the flat colour steps (banding) that low-bitrate anime encodes show in skies and
+    // gradients; a GPU shader only, so decoding and the software fallback are unaffected
+    'deband': 'yes',
   };
 
   /// For PCs that can't keep up with [_desktopMpv] (Celeron/Pentium laptops on a 4K HDR file):
@@ -681,6 +684,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     'sigmoid-upscaling': 'no',
     'hdr-compute-peak': 'no',
     'dither': 'ordered',
+    'deband': 'no',
   };
 
   /// Once this PC drops frames, every later video this session starts in light mode.
@@ -1600,16 +1604,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 // catch touches anywhere, even where nothing else is drawn (controls hidden)
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleControls,
-                onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
-                onDoubleTap: () {
-                  if (_tapX < width * 0.35) {
-                    _seekBy(-10);
-                  } else if (_tapX > width * 0.65) {
-                    _seekBy(10);
-                  } else if (_desktop) {
-                    _setFullscreen(!_fullscreen);
-                  }
-                },
+                // Phones: double-tap the sides to seek. Not on desktop: quick clicks (on the seek
+                // buttons too) were read as a double-click and flipped fullscreen. Fullscreen is
+                // only the F key and the Fullscreen button there.
+                onDoubleTapDown: _desktop ? null : (d) => _tapX = d.localPosition.dx,
+                onDoubleTap: _desktop
+                    ? null
+                    : () {
+                        if (_tapX < width * 0.35) {
+                          _seekBy(-10);
+                        } else if (_tapX > width * 0.65) {
+                          _seekBy(10);
+                        }
+                      },
                 onLongPressStart: (_) => _setBoost(true),
                 onLongPressEnd: (_) => _setBoost(false),
                 onLongPressCancel: () => _setBoost(false),

@@ -21,8 +21,12 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
   bool _saving = false;
   bool _loadingFavs = false;
   String? _error;
+  Map<String, dynamic>? _plugin; // what the TBD Exclusive Style plugin serves, if installed
+  bool _pluginChecked = false;
 
   static const _modes = <(String, String, String, IconData)>[
+    ('server', 'Same as Jellyfin Web',
+        'Follows the TBD Exclusive Style plugin: its titles, custom order and settings', Icons.public),
     ('new', 'New additions', 'The newest movies and shows in your libraries', Icons.fiber_new_outlined),
     ('random', 'Random picks', 'A different mix of titles each time', Icons.shuffle),
     ('favourites', 'Exclusives: my favourites',
@@ -41,6 +45,14 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
         if (mounted) setState(() => _favItems = l);
       }).catchError((_) {});
     }
+    api.tbdExclusive().then((j) {
+      if (mounted) {
+        setState(() {
+          _plugin = j;
+          _pluginChecked = true;
+        });
+      }
+    });
     api.collectionsAndLibraries().then((l) {
       if (mounted) setState(() => _collections = l);
     });
@@ -58,14 +70,15 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
       _error = null;
     });
     try {
-      final favs = await api.favorites(limit: 30);
+      final favs = await api.favorites(limit: 100);
       if (favs.isEmpty) {
         setState(() => _error = 'You have no favourites yet. Favourite some titles first (heart on the detail page).');
       } else {
-        setState(() {
-          _favItems = favs;
-          _c = _c.copyWith(ids: [for (final f in favs) f.id]);
-        });
+        // keep the order already set; titles favourited since go to the end
+        final byId = {for (final f in favs) f.id: f};
+        final kept = [for (final id in _c.ids) if (byId[id] != null) byId[id]!];
+        final added = favs.where((f) => !_c.ids.contains(f.id));
+        _setOrder([...kept, ...added]);
       }
     } catch (e) {
       setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
@@ -74,9 +87,54 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
     }
   }
 
+  void _setOrder(List<Item> l) => setState(() {
+        _favItems = l;
+        _c = _c.copyWith(ids: [for (final x in l) x.id]);
+      });
+
+  void _move(int from, int to) {
+    final l = [..._favItems];
+    l.insert(to, l.removeAt(from));
+    _setOrder(l);
+  }
+
+  /// Numbered list in banner order (top = centre poster), like the plugin's own page.
+  Widget _orderList() => Column(children: [
+        for (var i = 0; i < _favItems.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              SizedBox(
+                  width: 28,
+                  child: Text('${i + 1}', style: T.timecode.copyWith(color: kText3))),
+              Expanded(child: Text(_favItems[i].name, overflow: TextOverflow.ellipsis)),
+              IconButton(
+                  tooltip: 'Move to the top',
+                  icon: const Icon(Icons.vertical_align_top_rounded, size: 20),
+                  onPressed: i == 0 ? null : () => _move(i, 0)),
+              IconButton(
+                  tooltip: 'Move up',
+                  icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+                  onPressed: i == 0 ? null : () => _move(i, i - 1)),
+              IconButton(
+                  tooltip: 'Move down',
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 20),
+                  onPressed: i == _favItems.length - 1 ? null : () => _move(i, i + 1)),
+              IconButton(
+                  tooltip: 'Remove',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => _setOrder([..._favItems]..removeAt(i))),
+            ]),
+          ),
+      ]);
+
   Future<void> _save() async {
     final cfg = _c.copyWith(
         heading: _heading.text.trim().isEmpty ? 'Exclusives' : _heading.text.trim());
+    if (cfg.mode == 'server' && _plugin == null) {
+      setState(() => _error = 'The TBD Exclusive Style plugin was not found on this server.');
+      return;
+    }
     if (cfg.mode == 'favourites' && cfg.ids.isEmpty) {
       setState(() => _error = 'Press "Use my favourites now" first.');
       return;
@@ -213,22 +271,32 @@ class _HeroSettingsScreenState extends State<HeroSettingsScreen> {
                         ),
                         if (_favItems.isNotEmpty) ...[
                           const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final f in _favItems)
-                                InputChip(
-                                  label: Text(f.name),
-                                  onDeleted: () => setState(() {
-                                    _favItems = _favItems.where((x) => x.id != f.id).toList();
-                                    _c = _c.copyWith(ids: [for (final x in _favItems) x.id]);
-                                  }),
-                                ),
-                            ],
-                          ),
+                          const Text('Order (top = centre poster first). Refreshing keeps this order and adds new favourites at the end.',
+                              style: TextStyle(color: kText3, fontSize: 12.5)),
+                          const SizedBox(height: 6),
+                          _orderList(),
                         ],
                       ],
+                    ),
+                  ),
+                ]),
+              ],
+              if (_c.mode == 'server') ...[
+                _label('TBD Exclusive Style'),
+                _card([
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Text(
+                      !_pluginChecked
+                          ? 'Looking for the plugin...'
+                          : _plugin == null
+                              ? 'The TBD Exclusive Style plugin was not found on this server. Install it, or pick another option.'
+                              : 'PR1ME shows exactly what the plugin shows in Jellyfin Web: '
+                                  '${((_plugin!['favourites'] as List?) ?? const []).length} titles right now'
+                                  '${_plugin!['customOrder'] == true ? ', in your custom order' : ', shuffled each time'}. '
+                                  'Its titles, order, heading, height, autoplay, ratings and library filters are all set '
+                                  'on the plugin page in the Jellyfin dashboard.',
+                      style: const TextStyle(color: kText2, height: 1.4),
                     ),
                   ),
                 ]),

@@ -36,6 +36,38 @@ Future<List<Item>> loadHeroItems(HeroConfig c) async {
   return items.take(c.count).toList();
 }
 
+/// What the banner shows: the titles, the settings to draw them with, and for seasons and
+/// episodes the poster and label to use (the plugin shows the season or series poster).
+class HeroLoad {
+  final List<Item> items;
+  final HeroConfig config;
+  final Map<String, String> images, names; // by item id without dashes
+  const HeroLoad(this.items, this.config, {this.images = const {}, this.names = const {}});
+}
+
+/// Mode "server": exactly what the TBD Exclusive Style plugin serves Jellyfin Web, in its order
+/// (custom or shuffled) and with its heading, autoplay and height. Other modes: PR1ME's own.
+Future<HeroLoad> loadHero(HeroConfig c) async {
+  if (c.mode != 'server') return HeroLoad(await loadHeroItems(c), c);
+  final j = await api.tbdExclusive();
+  if (j == null) return HeroLoad(const [], c);
+  String key(Object? id) => '$id'.replaceAll('-', '');
+  final list = [for (final e in (j['favourites'] as List?) ?? const []) if (e is Map) e];
+  final items = await api.byIds([for (final e in list) '${e['id']}']);
+  final heading = '${j['heading'] ?? ''}'.trim();
+  return HeroLoad(
+    items,
+    c.copyWith(
+      heading: heading.isEmpty ? 'Exclusives' : heading,
+      autoplay: j['autoplay'] == false ? 0 : (((j['autoplayInterval'] as num?) ?? 10000) / 1000).round(),
+      height: ((j['bannerHeight'] as num?) ?? c.height).toDouble().clamp(240.0, 560.0).toDouble(),
+      count: items.length,
+    ),
+    images: {for (final e in list) key(e['id']): '${e['imageId'] ?? e['id']}'},
+    names: {for (final e in list) key(e['id']): '${e['name'] ?? ''}'},
+  );
+}
+
 /// The "Exclusives" poster coverflow. This follows the TBD Exclusive Style plugin's layout
 /// number for number: perspective 500, five visible posters, centre poster 1.08x,
 /// spacing 1.4 / 0.8 card widths (0.74 / 0.52 on narrow screens), 0.45 s ease, gold shimmer heading.
@@ -45,9 +77,12 @@ class ExclusivesCarousel extends StatefulWidget {
   final String heading;
   final int autoplaySec;
   final double bannerHeight;
+  final Map<String, String> images, names;
   const ExclusivesCarousel({
     super.key,
     required this.items,
+    this.images = const {},
+    this.names = const {},
     required this.heading,
     required this.autoplaySec,
     this.bannerHeight = 360,
@@ -213,7 +248,7 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(kRadiusArt),
                         child: Image.network(
-                          api.imageUrl(it.id, h: 560),
+                          api.imageUrl(widget.images[it.id] ?? it.id, h: 560),
                           fit: BoxFit.cover,
                           cacheWidth: (cardW * 2).round(),
                           gaplessPlayback: true,
@@ -225,7 +260,7 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
                     Opacity(
                       opacity: centre ? 1 : 0.8,
                       child: Text(
-                        it.name,
+                        widget.names[it.id] ?? it.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,

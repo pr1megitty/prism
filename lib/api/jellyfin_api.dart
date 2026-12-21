@@ -625,6 +625,17 @@ class JellyfinApi {
     ];
   }
 
+  /// The TBD Exclusive Style plugin's own banner: its titles in its order (custom or shuffled,
+  /// filtered for this user) plus its settings. Null when the server has no such plugin.
+  Future<Map<String, dynamic>?> tbdExclusive() async {
+    try {
+      final j = await _get('/TbdExclusive/favourites');
+      return j is Map<String, dynamic> ? j : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Items the signed-in user marked as favourite.
   Future<List<Item>> favorites({int limit = 40}) async => _items(await _get(
       '/Users/$userId/Items', {

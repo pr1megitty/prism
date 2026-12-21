@@ -13,6 +13,7 @@ import '../seerr/seerr_client.dart';
 import 'advanced_playback_screen.dart';
 import 'hero_settings_screen.dart';
 import 'subtitle_settings_screen.dart';
+import 'theme_editor_screen.dart';
 import '../seerr/seerr_widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -97,6 +98,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (v != null) onChanged(v);
       },
     );
+  }
+
+  Future<void> _customize() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeEditorScreen()));
+    if (mounted) setState(() {});
   }
 
   Future<void> _signOut() async {
@@ -198,9 +204,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: const Text('Copies colours and roundness from the PR1ME Jelly Theme plugin'),
               value: settings.syncTheme,
               onChanged: (v) async {
-                _changed(() => settings.syncTheme = v);
+                _changed(() {
+                  settings.syncTheme = v;
+                  if (v) settings.customTheme = false; // one theme at a time
+                });
                 await themeSync.refresh();
               },
+            ),
+            SwitchListTile(
+              title: const Text('PR1ME custom theme'),
+              subtitle: Text(settings.customPalette == null
+                  ? 'Your own colours and roundness, on this device only'
+                  : 'Your own theme, on this device only'),
+              value: settings.customTheme,
+              onChanged: (v) async {
+                if (v && settings.customPalette == null) {
+                  await _customize(); // nothing made yet: open the editor instead
+                  return;
+                }
+                _changed(() {
+                  settings.customTheme = v;
+                  if (v) settings.syncTheme = false;
+                });
+                await themeSync.refresh();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.palette_outlined),
+              title: const Text('Customize'),
+              subtitle: const Text('Accent, background, glow, surfaces and corners, with a live preview'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: _customize,
             ),
             ListTile(
               title: const Text('Text size'),
