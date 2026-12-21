@@ -324,7 +324,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     displayMatcher.restore();
     _eng?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (isPhone) SystemChrome.setPreferredOrientations([]);
+    lockPortrait();
     super.dispose();
   }
 
@@ -1125,6 +1125,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _fullscreen = false;
       await Future.delayed(const Duration(milliseconds: 250));
     }
+    lockPortrait(); // straight back to portrait as the player closes, not after
     await deviceControls.resetBrightness();
     await displayMatcher.restore();
     if (mounted) Navigator.of(context).pop();

@@ -142,7 +142,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     var index = _index;
     if (!isWide(context) && (index == Pages.history || index == Pages.leaderboard)) index = Pages.settings;
     final body = Stack(children: [
-      IndexedStack(index: index, children: _pages),
+      IndexedStack(index: index, children: [
+        // Hidden tabs stay alive but their animations pause: a spinner on an unseen tab
+        // would otherwise redraw the app every frame and make Home's scrolling stutter.
+        for (var i = 0; i < _pages.length; i++) TickerMode(enabled: i == index, child: _pages[i]),
+      ]),
       if (index == Pages.home)
         Positioned(
           top: MediaQuery.paddingOf(context).top + 10,

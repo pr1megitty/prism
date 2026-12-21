@@ -7,6 +7,18 @@ import '../theme_sync.dart';
 import '../widgets/prime_intro.dart';
 import 'app_shell.dart';
 
+/// Most people sign in to the PR1ME server, so it is offered under the address field.
+const kPrimeServer = 'http://jellyfin.pr1me.lol';
+
+/// The PR1ME server, if it matches what has been typed so far (scheme optional).
+List<String> serverSuggestions(String typed) {
+  String bare(String s) => s.trim().toLowerCase().replaceFirst(RegExp(r'^https?://'), '');
+  final t = typed.trim().toLowerCase();
+  if (t == kPrimeServer) return const [];
+  final matches = t.isEmpty || kPrimeServer.startsWith(t) || bare(kPrimeServer).contains(bare(t));
+  return matches ? const [kPrimeServer] : const [];
+}
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -17,8 +29,18 @@ class _LoginScreenState extends State<LoginScreen> {
   final _server = TextEditingController(text: api.server);
   final _user = TextEditingController(text: api.userName ?? '');
   final _pass = TextEditingController();
+  final _serverFocus = FocusNode();
   bool _busy = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _server.dispose();
+    _user.dispose();
+    _pass.dispose();
+    _serverFocus.dispose();
+    super.dispose();
+  }
 
   Future<void> _login() async {
     setState(() {
@@ -136,12 +158,50 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 26),
                       Text('Sign in to your server', textAlign: TextAlign.center, style: T.titleM),
                       const SizedBox(height: 18),
-                      TextField(
-                        controller: _server,
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        decoration: _field('Server address',
-                            hint: 'https://jellyfin.example.com', icon: Icons.dns_outlined),
+                      RawAutocomplete<String>(
+                        textEditingController: _server,
+                        focusNode: _serverFocus,
+                        optionsBuilder: (v) => serverSuggestions(v.text),
+                        onSelected: (_) => FocusScope.of(context).nextFocus(),
+                        fieldViewBuilder: (context, controller, focus, submit) => TextField(
+                          controller: controller,
+                          focusNode: focus,
+                          keyboardType: TextInputType.url,
+                          autocorrect: false,
+                          decoration: _field('Server address',
+                              hint: 'https://jellyfin.example.com', icon: Icons.dns_outlined),
+                        ),
+                        optionsViewBuilder: (context, select, options) => Align(
+                          alignment: Alignment.topLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Material(
+                              color: kSurface2,
+                              elevation: 8,
+                              borderRadius: BorderRadius.circular(14),
+                              clipBehavior: Clip.antiAlias,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 396),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final o in options)
+                                      ListTile(
+                                        leading: ClipRRect(
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: Image.asset('assets/logo.png', width: 32, height: 32),
+                                        ),
+                                        title: const Text('PR1ME server',
+                                            style: TextStyle(fontWeight: FontWeight.w700)),
+                                        subtitle: Text(o, style: const TextStyle(color: kText2)),
+                                        onTap: () => select(o),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 14),
                       TextField(

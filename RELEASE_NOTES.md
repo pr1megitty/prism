@@ -1,23 +1,26 @@
-## PR1ME 0.16.5
+## PR1ME 0.16.6
+
+### Fixed
+- **Smoother scrolling on Home (Windows, Android and iPhone).** An animated profile picture
+  made the whole Home page repaint on every frame of the animation; now it only redraws its
+  own small circle. Hidden tabs no longer keep animating in the background, and rows no longer
+  reload from the server when you scroll back up.
+- **The app goes back to portrait when you close the player.** On phones every page stays
+  upright, whichever way you hold the phone. The player stays landscape and turns between the
+  two landscape sides.
 
 ### New
-- **Sign-in intro.** When you're signed out, the sign-in screen opens with a short animation:
-  the three pieces of the PR1ME logo come together, then the play triangle zooms in and the
-  sign-in page comes into focus. Tap to skip. It plays once each time you're signed out, and
-  not at all if your device has animations turned off.
-- **Phone volume follows the device (Android and iPhone).** The player's volume swipe now
-  moves the phone's media volume, so 30% in the player is 30% on the phone, and the phone's
-  volume buttons and the swipe move the same volume. Windows keeps its own player volume.
+- **PR1ME server suggestion on sign-in.** Under Server address, tap "PR1ME server" to fill in
+  http://jellyfin.pr1me.lol.
 
 ### Changed
-- The app opens on plain black instead of a white screen with the app icon, so the logo is
-  no longer shown twice.
+- No scrollbars on Windows. Scroll with the wheel or drag with the mouse.
 
 ### Unchanged
 - Still direct play: the server sends the file as it is, nothing is transcoded.
 
 ### Downloads
-- Windows: `PR1ME-Setup-0.16.5.exe` (installer) or `PR1ME-v0.16.5-windows-x64.zip` (portable)
-- Android: `PR1ME-v0.16.5-android.apk`
-- iPhone and iPad (iOS 15 or later): `PR1ME-v0.16.5-ios-unsigned.ipa`, installed with Sideloadly,
+- Windows: `PR1ME-Setup-0.16.6.exe` (installer) or `PR1ME-v0.16.6-windows-x64.zip` (portable)
+- Android: `PR1ME-v0.16.6-android.apk`
+- iPhone and iPad (iOS 15 or later): `PR1ME-v0.16.6-ios-unsigned.ipa`, installed with Sideloadly,
   AltStore or SideStore

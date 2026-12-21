@@ -54,3 +54,9 @@ class DeviceControls {
 }
 
 final DeviceControls deviceControls = DeviceControls();
+
+/// Phones: every page is portrait; only the player turns landscape.
+Future<void> lockPortrait() async {
+  if (!deviceControls.available) return;
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+}

@@ -302,8 +302,13 @@ class ItemRow extends StatefulWidget {
   State<ItemRow> createState() => _ItemRowState();
 }
 
-class _ItemRowState extends State<ItemRow> {
+class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
   late final Future<List<Item>> _f = widget.loader();
+
+  // Stay built when scrolled off screen: otherwise scrolling back up refetches the row and
+  // swaps a placeholder for it mid-scroll, which stutters.
+  @override
+  bool get wantKeepAlive => true;
 
   Future<void> _confirmRemove(Item it) async {
     final ok = await confirmAction(
@@ -369,6 +374,7 @@ class _ItemRowState extends State<ItemRow> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return FutureBuilder<List<Item>>(
       future: _f,
       builder: (context, snap) {
@@ -479,21 +485,28 @@ class UserAvatar extends StatelessWidget {
       child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
           style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: kText1)),
     );
-    final circle = ValueListenableBuilder<int>(
-      valueListenable: avatarVersion,
-      builder: (_, v, __) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
-        child: ClipOval(
-          child: api.userId == null
-              ? initial
-              : Image.network(
-                  // &v= skips the cached copy after a change
-                  '${api.userImageUrl(api.userId!, h: (size * 3).round())}&v=$v',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => initial,
-                ),
+    // decode at the size it is shown: the server sends animated pictures at full size
+    final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    // own layer, so an animated picture repaints only this circle, not the page under it
+    final circle = RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: avatarVersion,
+        builder: (_, v, __) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+          child: ClipOval(
+            child: api.userId == null
+                ? initial
+                : Image.network(
+                    // &v= skips the cached copy after a change
+                    '${api.userImageUrl(api.userId!, h: (size * 3).round())}&v=$v',
+                    fit: BoxFit.cover,
+                    cacheWidth: px,
+                    cacheHeight: px,
+                    errorBuilder: (_, __, ___) => initial,
+                  ),
+          ),
         ),
       ),
     );

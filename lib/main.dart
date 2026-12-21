@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'api/jellyfin_api.dart';
+import 'display/device_controls.dart';
 import 'display/display_matcher.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     await windowManager.ensureInitialized();
   }
+  await lockPortrait();
   await api.load();
   await settings.load();
   await themeSync.loadCached(); // last known theme, so the first frame already has the right colours
@@ -27,8 +29,11 @@ Future<void> main() async {
   displayMatcher.highRefresh(); // phones: use the fastest screen mode for the interface
 }
 
-/// Lets you drag lists with the mouse on Windows, not only with touch.
+/// Lets you drag lists with the mouse on Windows, not only with touch. No scrollbars anywhere.
 class PrismScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) => child;
+
   @override
   Set<PointerDeviceKind> get dragDevices => {
         PointerDeviceKind.touch,

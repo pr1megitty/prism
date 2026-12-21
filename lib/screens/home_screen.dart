@@ -109,11 +109,15 @@ class _ExclusivesLoader extends StatefulWidget {
   State<_ExclusivesLoader> createState() => _ExclusivesLoaderState();
 }
 
-class _ExclusivesLoaderState extends State<_ExclusivesLoader> {
+class _ExclusivesLoaderState extends State<_ExclusivesLoader> with AutomaticKeepAliveClientMixin {
   late final Future<HeroLoad> _f = loadHero(widget.config);
 
   @override
+  bool get wantKeepAlive => true; // see ItemRow
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     return FutureBuilder<HeroLoad>(
       future: _f,
       builder: (context, snap) {
