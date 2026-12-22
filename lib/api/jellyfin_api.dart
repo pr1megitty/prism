@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'episodes.dart';
+
 class Person {
   final String id, name;
   final String? role, type;
@@ -118,7 +120,8 @@ class Item {
 
   // Extra details, filled when a single item is loaded.
   final List<String> genres;
-  final String? officialRating, tagline, seriesId, seasonId, parentBackdropItemId;
+  final String? officialRating, tagline, seriesId, seasonId, seasonName, parentBackdropItemId;
+  final bool isMissing; // a placeholder for an episode that is not on the server
   final double? communityRating;
   final bool isFavorite, hasParentBackdrop;
   final DateTime? lastPlayed;
@@ -151,6 +154,8 @@ class Item {
     this.tagline,
     this.seriesId,
     this.seasonId,
+    this.seasonName,
+    this.isMissing = false,
     this.parentBackdropItemId,
     this.communityRating,
     this.isFavorite = false,
@@ -263,6 +268,8 @@ class Item {
       tagline: ((j['Taglines'] as List?) ?? const []).isEmpty ? null : '${(j['Taglines'] as List).first}',
       seriesId: j['SeriesId'] as String?,
       seasonId: j['SeasonId'] as String?,
+      seasonName: j['SeasonName'] as String?,
+      isMissing: j['LocationType'] == 'Virtual',
       parentBackdropItemId: j['ParentBackdropItemId'] as String?,
       communityRating: (j['CommunityRating'] as num?)?.toDouble(),
       isFavorite: ud['IsFavorite'] == true,
@@ -505,6 +512,10 @@ class JellyfinApi {
         'Fields': 'Overview,MediaSources',
         if (seasonId != null) 'SeasonId': seasonId,
       }));
+
+  /// Every episode of a series that is on the server, in watching order, without the heavy details.
+  Future<List<Item>> allEpisodes(String seriesId) async => inWatchingOrder(
+      _items(await _get('/Shows/$seriesId/Episodes', {'UserId': '$userId'})));
 
   /// The episode to watch next in a series (resume or the first unwatched one).
   Future<Item?> nextUp(String seriesId) async {

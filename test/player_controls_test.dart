@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:prism/api/jellyfin_api.dart';
 import 'package:prism/player/engine.dart';
@@ -17,6 +20,8 @@ class _FakeEngine implements PlayEngine {
   final _playing = StreamController<bool>.broadcast();
   final _buffering = StreamController<bool>.broadcast();
   final _duration = StreamController<Duration>.broadcast();
+  final _completed = StreamController<bool>.broadcast();
+  final opened = <String>[];
   final seeks = <Duration>[];
 
   @override
@@ -32,7 +37,7 @@ class _FakeEngine implements PlayEngine {
   @override
   Stream<Duration> get buffer => const Stream.empty();
   @override
-  Stream<bool> get completed => const Stream.empty();
+  Stream<bool> get completed => _completed.stream;
   @override
   Stream<Tracks> get tracks => const Stream.empty();
   @override
@@ -43,6 +48,9 @@ class _FakeEngine implements PlayEngine {
   Stream<String> get error => const Stream.empty();
   @override
   Stream<String> get log => const Stream.empty();
+  @override
+  Future<void> open(String url, {Map<String, String> headers = const {}}) async =>
+      opened.add(Uri.parse(url).pathSegments[1]);
   @override
   Future<void> play() async {
     _duration.add(const Duration(minutes: 90));
@@ -135,5 +143,66 @@ void main() {
     expect(bar, findsNothing);
     await m.removePointer();
     await close(t);
+  });
+
+  testWidgets('episode list: retry after a failure, pick from another season, roll into the next', (t) async {
+    Map<String, dynamic> ep(int s, int e) => {
+          'Id': 's${s}e$e', 'Name': 'Part $s-$e', 'Type': 'Episode', 'SeriesId': 'show', //
+          'SeasonId': 'season$s', 'SeasonName': 'Season $s', 'ParentIndexNumber': s, 'IndexNumber': e,
+        };
+    final all = [ep(1, 1), ep(1, 2), ep(2, 1), ep(2, 2)];
+    var broken = true;
+    final client = MockClient((r) async {
+      final p = r.url.pathSegments;
+      if (p.last == 'Episodes') {
+        return broken ? http.Response('', 500) : http.Response(jsonEncode({'Items': all}), 200);
+      }
+      final hit = all.where((e) => e['Id'] == p.last);
+      return http.Response(jsonEncode(hit.isEmpty ? {'Items': []} : hit.first), 200);
+    });
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    t.view.physicalSize = const Size(1200, 700);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await http.runWithClient(() async {
+      SharedPreferences.setMockInitialValues({});
+      await api.load();
+      await settings.load();
+      api.server = 'http://test';
+      api.userId = 'u';
+      PlayerScreen.testEngine = engine = _FakeEngine();
+      addTearDown(() => PlayerScreen.testEngine = null);
+      await t.pumpWidget(MaterialApp(home: PlayerScreen(item: Item.fromJson(ep(1, 1)))));
+      await settle();
+      await t.tap(find.byTooltip('Episodes'));
+      await settle();
+      broken = false;
+      await t.tap(find.textContaining('Try again'));
+      await settle();
+      expect(find.text('Playing'), findsOneWidget);
+
+      await t.tap(find.text('Season 1'));
+      await settle();
+      await t.tap(find.text('Season 2').last);
+      await settle();
+      expect(find.text('Playing'), findsNothing);
+      expect(bar, findsOneWidget); // the controls stay while choosing
+      await t.tap(find.text('E1 · Part 2-1'));
+      await settle();
+      expect(engine.opened, ['s1e1', 's2e1']);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(MaterialApp(home: PlayerScreen(item: Item.fromJson(ep(1, 2)))));
+      await settle();
+      engine._completed.add(true);
+      await settle();
+      expect(engine.opened.last, 's2e1');
+      await close(t);
+    }, () => client);
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/episodes.dart';
 import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
 import '../theme.dart';
@@ -23,6 +24,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
   List<Item> _seasons = const [];
   Item? _season;
   List<Item> _eps = const [];
+  List<Item>? _all; // every season, only for the totals in the header
   Item? _next;
   List<Item> _similar = const [];
   SeerrItem? _sr;
@@ -81,6 +83,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
         _loading = false;
       });
       _loadSeerr(s);
+      api.allEpisodes(id).then((v) {
+        if (mounted) setState(() => _all = v);
+      }, onError: (_) {}); // the header then shows the seasons alone
       if (pick != null) _loadEpisodes(pick);
     } catch (e) {
       if (mounted) {
@@ -429,9 +434,12 @@ class _SeriesScreenState extends State<SeriesScreen> {
   String get _metaLine {
     final s = _series;
     final seasons = _seasons.where((x) => (x.episodeNo ?? 0) > 0).length;
+    final totals = _all != null
+        ? episodeTotals(_all!)
+        : (seasons == 0 ? '' : (seasons == 1 ? '1 season' : '$seasons seasons'));
     return [
       if (s.year != null) '${s.year}',
-      if (seasons > 0) (seasons == 1 ? 'Season 1' : '$seasons seasons'),
+      if (totals.isNotEmpty) totals,
       if (s.genres.isNotEmpty) s.genres.take(3).join(', '),
     ].join(' · ');
   }

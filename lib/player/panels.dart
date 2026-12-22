@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../api/episodes.dart';
 import '../api/jellyfin_api.dart';
 import '../subtitles/sub_style.dart';
 import '../theme.dart';
@@ -617,12 +618,17 @@ class _SettingsPanelState extends State<SettingsPanel> {
 // ------------------------------------------------------------------ episodes
 
 class EpisodesPanel extends StatefulWidget {
-  final List<Item> episodes;
+  /// Every episode of the show in watching order, null while loading.
+  final List<Item>? episodes;
+  final bool failed;
+  final VoidCallback onRetry;
   final String currentId;
   final ValueChanged<Item> onPick;
   const EpisodesPanel({
     super.key,
     required this.episodes,
+    this.failed = false,
+    required this.onRetry,
     required this.currentId,
     required this.onPick,
   });
@@ -632,15 +638,137 @@ class EpisodesPanel extends StatefulWidget {
 }
 
 class _EpisodesPanelState extends State<EpisodesPanel> {
-  static const double _extent = 104;
-  late final ScrollController _sc;
+  static const double _extent = 104, _bottom = 10;
+  String? _picked; // the season chosen here, null = the one that is playing
 
   @override
-  void initState() {
-    super.initState();
-    final idx = widget.episodes.indexWhere((e) => e.id == widget.currentId);
-    _sc = ScrollController(initialScrollOffset: math.max(0, (idx - 1) * _extent));
+  void didUpdateWidget(EpisodesPanel old) {
+    super.didUpdateWidget(old);
+    if (old.currentId != widget.currentId) _picked = null;
   }
+
+  Widget _seasonButton(List<SeasonGroup> seasons, SeasonGroup shown) {
+    final label = Container(
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: kText1, width: 2))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(
+          child: Text(shown.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        ),
+        if (seasons.length > 1) ...[
+          const SizedBox(width: 6),
+          const Icon(Icons.keyboard_arrow_down_rounded, size: 22),
+        ],
+      ]),
+    );
+    if (seasons.length < 2) return label;
+    return PopupMenuButton<String>(
+      tooltip: 'Choose a season',
+      position: PopupMenuPosition.under,
+      color: kSurface,
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 340),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kRadius),
+        side: const BorderSide(color: kLine),
+      ),
+      initialValue: shown.id,
+      onSelected: (id) => setState(() => _picked = id),
+      itemBuilder: (_) => [
+        for (final s in seasons)
+          PopupMenuItem(
+            value: s.id,
+            child: Row(children: [
+              SizedBox(width: 30, child: s.id == shown.id ? const Icon(Icons.check_rounded, size: 20) : null),
+              Expanded(
+                child: Text(s.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+      ],
+      child: label,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seasons = bySeason(widget.episodes ?? const []);
+    if (seasons.isEmpty) {
+      return PanelShell(
+        width: 470,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _panelTitle('Episodes'),
+          Expanded( // same height as the list, so nothing jumps when it arrives
+            child: Center(
+              child: widget.episodes != null
+                  ? const Text('No episodes found', style: TextStyle(color: kText3))
+                  : widget.failed
+                      ? OutlinedButton(onPressed: widget.onRetry, child: const Text('Couldn’t load. Try again'))
+                      : const CircularProgressIndicator(),
+            ),
+          ),
+        ]),
+      );
+    }
+    final playing = seasons.firstWhere((s) => s.episodes.any((e) => e.id == widget.currentId),
+        orElse: () => seasons.first);
+    final shown = seasons.firstWhere((s) => s.id == _picked, orElse: () => playing);
+    return PanelShell(
+      width: 470,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _seasonButton(seasons, shown),
+          Expanded(
+            child: LayoutBuilder(builder: (_, box) {
+              // open on the playing episode, but never past the end of a short list
+              final at = (shown.episodes.indexWhere((e) => e.id == widget.currentId) - 1) * _extent;
+              final end = shown.episodes.length * _extent + _bottom - box.maxHeight;
+              return _EpisodeList(
+                key: ValueKey(shown.id),
+                start: math.max(0, math.min(at, end)),
+                extent: _extent,
+                bottom: _bottom,
+                episodes: shown.episodes,
+                currentId: widget.currentId,
+                onPick: widget.onPick,
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One season's episodes. Keyed by season, so each season gets its own scroll position.
+class _EpisodeList extends StatefulWidget {
+  final double start, extent, bottom;
+  final List<Item> episodes;
+  final String currentId;
+  final ValueChanged<Item> onPick;
+  const _EpisodeList({
+    super.key,
+    required this.start,
+    required this.extent,
+    required this.bottom,
+    required this.episodes,
+    required this.currentId,
+    required this.onPick,
+  });
+
+  @override
+  State<_EpisodeList> createState() => _EpisodeListState();
+}
+
+class _EpisodeListState extends State<_EpisodeList> {
+  late final _sc = ScrollController(initialScrollOffset: widget.start);
 
   @override
   void dispose() {
@@ -649,95 +777,74 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final season = widget.episodes.isEmpty ? null : widget.episodes.first.seasonNo;
-    return PanelShell(
-      width: 470,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _panelTitle(season != null ? 'Season $season' : 'Episodes'),
-          Flexible(
-            child: ListView.builder(
-              controller: _sc,
-              itemExtent: _extent,
-              padding: const EdgeInsets.only(bottom: 10),
-              itemCount: widget.episodes.length,
-              itemBuilder: (_, i) {
-                final e = widget.episodes[i];
-                final cur = e.id == widget.currentId;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  child: Material(
-                    color: cur ? Colors.white12 : Colors.transparent,
-                    borderRadius: BorderRadius.circular(kRadiusControl),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: cur ? null : () => widget.onPick(e),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(
-                                width: 124,
-                                height: 70,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    Container(color: Colors.white10),
-                                    if (e.hasPrimary)
-                                      Image.network(api.imageUrl(e.id, h: 200),
-                                          fit: BoxFit.cover,
-                                          cacheWidth: 300,
-                                          errorBuilder: (_, __, ___) => const SizedBox()),
-                                    if (e.progress != null)
-                                      Align(
-                                        alignment: Alignment.bottomCenter,
-                                        child: LinearProgressIndicator(
-                                            value: e.progress, minHeight: 3),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('${e.episodeNo ?? i + 1}. ${e.name}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 14, fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    cur
-                                        ? 'Playing'
-                                        : (e.runtimeTicks != null ? fmtRuntime(e.runtime) : ''),
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: cur ? kAccentText : kText3),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (e.played && !cur)
-                              const Icon(Icons.check_circle, size: 18, color: kText3),
-                          ],
-                        ),
-                      ),
+  Widget build(BuildContext context) => ListView.builder(
+        controller: _sc,
+        itemExtent: widget.extent,
+        padding: EdgeInsets.only(bottom: widget.bottom),
+        itemCount: widget.episodes.length,
+        itemBuilder: (_, i) => _row(widget.episodes[i]),
+      );
+
+  Widget _row(Item e) {
+    final cur = e.id == widget.currentId;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      child: Material(
+        color: cur ? Colors.white12 : Colors.transparent,
+        borderRadius: BorderRadius.circular(kRadiusControl),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: cur ? null : () => widget.onPick(e),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 124,
+                    height: 70,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Container(color: Colors.white10),
+                        if (e.hasPrimary)
+                          Image.network(api.imageUrl(e.id, h: 200),
+                              fit: BoxFit.cover,
+                              cacheWidth: 300,
+                              errorBuilder: (_, __, ___) => const SizedBox()),
+                        if (e.progress != null)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: LinearProgressIndicator(value: e.progress, minHeight: 3),
+                          ),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(e.episodeNo == null ? e.name : 'E${e.episodeNo} · ${e.name}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 3),
+                      Text(
+                        cur ? 'Playing' : (e.runtimeTicks != null ? fmtRuntime(e.runtime) : ''),
+                        style: TextStyle(fontSize: 12, color: cur ? kAccentText : kText3),
+                      ),
+                    ],
+                  ),
+                ),
+                if (e.played && !cur) const Icon(Icons.check_circle, size: 18, color: kText3),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

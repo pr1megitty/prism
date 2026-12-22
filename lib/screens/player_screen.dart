@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
+import '../api/episodes.dart';
 import '../api/jellyfin_api.dart';
 import '../display/device_controls.dart';
 import '../display/display_matcher.dart';
@@ -59,9 +60,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   MediaSourceInfo? _source; // the version being played
   String? _chosenSourceId;
   List<Segment> segments = [];
-  List<Item> _episodes = [];
+  List<Item>? _episodes; // the whole show, null until loaded
+  bool _episodesFailed = false;
+  int _episodesSeq = 0;
   String? _upNextHidden; // "item@start" of the credits whose Next episode card was closed
-  String? _episodesSeason;
 
   // Playback state. Time-like values live in notifiers, so only the widgets that show them
   // rebuild, and a video that is just playing costs no interface work at all.
@@ -498,22 +500,33 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _loadExtras(Item f, Item it) {
-    final sid = f.seasonId ?? it.seasonId;
-    if (f.type == 'Episode' && sid != null && sid != _episodesSeason) {
-      _episodesSeason = sid;
-      api.children(sid).then((eps) {
-        if (mounted) setState(() => _episodes = eps);
-      }).catchError((_) {});
-    }
+    if (_episodes == null) _loadEpisodes();
     api.segments(it.id).then((s) {
       if (mounted && _item.id == it.id) setState(() => segments = s);
     });
   }
 
-  Item? _nextEpisode() {
-    final i = _episodes.indexWhere((e) => e.id == _item.id);
-    return i >= 0 && i + 1 < _episodes.length ? _episodes[i + 1] : null;
+  String? get _seriesId => _item.type == 'Episode' ? (_full?.seriesId ?? _item.seriesId) : null;
+
+  /// Loads the episode list. Again each time the selector opens, so watched marks and the places
+  /// you left off are right; the old list stays on screen meanwhile.
+  Future<void> _loadEpisodes() async {
+    final sid = _seriesId;
+    if (sid == null) return;
+    final my = ++_episodesSeq;
+    if (_episodesFailed) setState(() => _episodesFailed = false);
+    List<Item>? eps;
+    try {
+      eps = await api.allEpisodes(sid).timeout(const Duration(seconds: 15));
+    } catch (_) {}
+    if (!mounted || my != _episodesSeq) return;
+    setState(() {
+      _episodes = eps ?? _episodes;
+      _episodesFailed = _episodes == null;
+    });
   }
+
+  Item? _nextEpisode() => episodeAfter(_episodes ?? const [], _item.id);
 
   void _onCompleted() {
     final n = _nextEpisode();
@@ -1336,8 +1349,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_episodes.length > 1)
-                  _pillBtn(const _StackIcon(), 'Episodes', () => _togglePanel('episodes'),
+                if (_seriesId != null && (_episodes == null || _episodes!.length > 1))
+                  _pillBtn(const _StackIcon(), 'Episodes', () {
+                    _togglePanel('episodes');
+                    if (_panel == 'episodes') _loadEpisodes();
+                  },
                       active: _panel == 'episodes'),
                 _pillBtn(const Icon(Icons.subtitles_outlined), 'Subtitles and audio',
                     () => _togglePanel('tracks'),
@@ -1503,6 +1519,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         return EpisodesPanel(
           key: const ValueKey('episodes'),
           episodes: _episodes,
+          failed: _episodesFailed,
+          onRetry: _loadEpisodes,
           currentId: _item.id,
           onPick: _switchTo,
         );
