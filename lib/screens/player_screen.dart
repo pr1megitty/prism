@@ -104,7 +104,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   int get _ticks => pos.inMicroseconds * 10;
 
-  String _clean(String s) => s.replaceAll(RegExp(r'api_key=[^&\s"]+'), 'api_key=***');
+  String _clean(String s) => s.replaceAll(RegExp(r'ApiKey=[^&\s"]+'), 'ApiKey=***');
 
   void _note(String m) {
     final c = _clean(m);
@@ -1396,7 +1396,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           final rem = d > p ? d - p : Duration.zero;
           return Row(
             children: [
-              SizedBox(width: timeW, child: Text(fmt(p), style: timeStyle)),
+              TimeLabel(fmt(p), minWidth: timeW, style: timeStyle),
               Expanded(
                 child: SeekBar(
                   position: p,
@@ -1415,9 +1415,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   },
                 ),
               ),
-              SizedBox(
-                  width: timeW,
-                  child: Text('-${fmt(rem)}', textAlign: TextAlign.right, style: timeStyle)),
+              TimeLabel('-${fmt(rem)}', minWidth: timeW, style: timeStyle, end: true),
             ],
           );
         },

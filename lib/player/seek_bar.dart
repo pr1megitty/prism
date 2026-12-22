@@ -205,3 +205,25 @@ class _BarPainter extends CustomPainter {
   bool shouldRepaint(_BarPainter o) =>
       o.played != played || o.buffered != buffered || o.active != active || o.chapters != chapters;
 }
+
+/// The time beside the seek bar: at least [minWidth] wide, wider when "-1:29:20" needs it, never two lines.
+class TimeLabel extends StatelessWidget {
+  final String text;
+  final double minWidth;
+  final TextStyle style;
+  final bool end;
+  const TimeLabel(this.text, {super.key, required this.minWidth, required this.style, this.end = false});
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: BoxConstraints(minWidth: minWidth),
+        child: Padding(
+          padding: EdgeInsets.only(left: end ? 6 : 0, right: end ? 0 : 6),
+          child: Text(text,
+              maxLines: 1,
+              softWrap: false,
+              textAlign: end ? TextAlign.right : TextAlign.left,
+              style: style),
+        ),
+      );
+}

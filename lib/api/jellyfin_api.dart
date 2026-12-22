@@ -833,31 +833,33 @@ class JellyfinApi {
     if (!ok) throw Exception('The server did not remove the picture');
   }
 
+  // Links carry the token as ApiKey: servers with legacy authorization off (as
+  // on Jellyfin 12) ignore the older api_key, and trickplay then answers 401.
   String userImageUrl(String userId, {int h = 120}) =>
-      '$server/Users/$userId/Images/Primary?maxHeight=$h&quality=90&api_key=$token';
+      '$server/Users/$userId/Images/Primary?maxHeight=$h&quality=90&ApiKey=$token';
 
   String personImageUrl(String id) =>
-      '$server/Items/$id/Images/Primary?maxHeight=240&quality=90&api_key=$token';
+      '$server/Items/$id/Images/Primary?maxHeight=240&quality=90&ApiKey=$token';
 
   /// The picture the server made for a chapter (only exists if chapter images were extracted).
   String chapterImageUrl(String itemId, int index, String tag) =>
-      '$server/Items/$itemId/Images/Chapter/$index?tag=$tag&maxWidth=400&api_key=$token';
+      '$server/Items/$itemId/Images/Chapter/$index?tag=$tag&maxWidth=400&ApiKey=$token';
 
   String trickplayUrl(String itemId, TrickplayInfo t, int sheet) =>
-      '$server/Videos/$itemId/Trickplay/${t.width}/$sheet.jpg?MediaSourceId=${t.mediaSourceId}&api_key=$token';
+      '$server/Videos/$itemId/Trickplay/${t.width}/$sheet.jpg?MediaSourceId=${t.mediaSourceId}&ApiKey=$token';
 
   String imageUrl(String id, {String type = 'Primary', int h = 450}) =>
-      '$server/Items/$id/Images/$type?maxHeight=$h&quality=90&api_key=$token';
+      '$server/Items/$id/Images/$type?maxHeight=$h&quality=90&ApiKey=$token';
 
   /// Original file, untouched. This is the "never transcode" path.
   String streamUrl(String id, {String? sourceId}) {
     final s = sourceId ?? id;
-    return '$server/Videos/$s/stream?static=true&MediaSourceId=$s&api_key=$token';
+    return '$server/Videos/$s/stream?static=true&MediaSourceId=$s&ApiKey=$token';
   }
 
   /// A text subtitle of a file, converted by the server to SubRip. [index] is the stream index.
   String subtitleUrl(String itemId, String sourceId, int index) =>
-      '$server/Videos/$itemId/$sourceId/Subtitles/$index/0/Stream.srt?api_key=$token';
+      '$server/Videos/$itemId/$sourceId/Subtitles/$index/0/Stream.srt?ApiKey=$token';
 
   Map<String, dynamic> _pb(String id, int ticks, {bool paused = false}) => {
         'ItemId': id,
