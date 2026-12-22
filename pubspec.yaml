@@ -1,7 +1,7 @@
 name: prism
 description: Direct-play Jellyfin client for Android and Windows.
 publish_to: none
-version: 0.16.7+26
+version: 0.16.7+27
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

@@ -35,6 +35,10 @@ class PlayerScreen extends StatefulWidget {
   final Item item;
   final Duration start;
   const PlayerScreen({super.key, required this.item, this.start = Duration.zero});
+
+  /// Tests play through this instead of a real video engine.
+  @visibleForTesting
+  static PlayEngine? testEngine;
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
@@ -167,7 +171,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         api.reportProgress(_item.id, _ticks, !v);
         _scheduleHide();
       }),
-      e.buffering.listen((v) => setState(() => buffering = v)),
+      e.buffering.listen((v) {
+        setState(() => buffering = v);
+        _scheduleHide(); // a seek that buffers cancelled the countdown: start it again
+      }),
       e.tracks.listen((v) => setState(() => tracks = v)),
       e.width.listen((v) {
         vw = v ?? 0;
@@ -259,13 +266,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _eng = null;
       await cur.dispose();
     }
-    final e = wantExo
+    final e = PlayerScreen.testEngine ?? (wantExo
         ? ExoEngine()
         : MpvEngine(
             // phones have little memory to spare
             bufferBytes: (isPhone ? math.min(settings.bufferMb, 64) : settings.bufferMb) * 1024 * 1024,
             hardware: settings.hardwareDecoding,
-          );
+          ));
     _eng = e;
     if (e is ExoEngine) e.subtitleLoader = (ord) => _loadSubtitle(e, ord);
     _attach(e);
@@ -1028,9 +1035,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
+  /// Fingers or mouse buttons held down, and the mouse resting on the bottom bar: the controls
+  /// are in use, so they stay up. The countdown starts when the user lets go.
+  final _held = <int>{};
+  bool _overBar = false;
+
+  void _release(PointerEvent e) {
+    _held.remove(e.pointer);
+    _scheduleHide();
+  }
+
   void _scheduleHide() {
     _hide?.cancel();
-    if (playing && !buffering && _panel == null) {
+    if (playing && !buffering && _panel == null && _held.isEmpty && !_overBar) {
       _hide = Timer(const Duration(seconds: 3), () {
         if (mounted) setState(() => showControls = false);
       });
@@ -1057,6 +1074,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     if (!showControls) _syncNotifiers();
     setState(() => showControls = !showControls);
+    if (!showControls) _overBar = false; // a removed MouseRegion never reports onExit
     if (showControls) _scheduleHide();
   }
 
@@ -1600,6 +1618,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             },
             child: Listener(
               onPointerSignal: _wheel,
+              onPointerDown: (e) {
+                _held.add(e.pointer);
+                _scheduleHide();
+              },
+              onPointerUp: _release,
+              onPointerCancel: _release,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1694,7 +1718,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _bottomBar(),
+                                  MouseRegion(
+                                    onEnter: (_) {
+                                      _overBar = true;
+                                      _scheduleHide();
+                                    },
+                                    onExit: (_) {
+                                      _overBar = false;
+                                      _scheduleHide();
+                                    },
+                                    child: _bottomBar(),
+                                  ),
                                 ],
                               ),
                             ],
