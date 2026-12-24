@@ -23,6 +23,8 @@ class _FakeEngine implements PlayEngine {
   final _completed = StreamController<bool>.broadcast();
   final opened = <String>[];
   final seeks = <Duration>[];
+  final _position = StreamController<Duration>.broadcast();
+  var pauses = 0;
 
   @override
   String get kind => 'exo';
@@ -33,7 +35,7 @@ class _FakeEngine implements PlayEngine {
   @override
   Stream<Duration> get duration => _duration.stream;
   @override
-  Stream<Duration> get position => const Stream.empty();
+  Stream<Duration> get position => _position.stream;
   @override
   Stream<Duration> get buffer => const Stream.empty();
   @override
@@ -49,7 +51,10 @@ class _FakeEngine implements PlayEngine {
   @override
   Stream<String> get log => const Stream.empty();
   @override
-  Future<void> open(String url, {Map<String, String> headers = const {}}) async =>
+  bool get opensAtStart => true;
+  @override
+  Future<void> open(String url,
+          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) async =>
       opened.add(Uri.parse(url).pathSegments[1]);
   @override
   Future<void> play() async {
@@ -59,7 +64,9 @@ class _FakeEngine implements PlayEngine {
   }
 
   @override
-  Future<void> seek(Duration to) async => seeks.add(to);
+  Future<void> pause() async => pauses++; // says nothing back: the button must not wait for it
+  @override
+  Future<void> seek(Duration to, {bool fast = false}) async => seeks.add(to);
   @override
   Widget buildVideo(BuildContext c, {required BoxFit fit, required SubStyle style, double lift = 0}) =>
       const ColoredBox(color: Colors.black);
@@ -89,9 +96,68 @@ void main() {
     await t.pump(const Duration(seconds: 10));
   }
 
+  testWidgets('buttons answer to the tap itself, without a double-tap wait', (t) async {
+    await open(t);
+    await t.tap(find.byTooltip('Pause'));
+    await t.pump();
+    expect(engine.pauses, 1);
+    expect(find.byTooltip('Play'), findsOneWidget); // changed before the engine reported anything
+
+    await t.tap(find.byTooltip('Playback'));
+    await t.pump();
+    expect(find.text('Speed'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('quick +10 taps add up, and an old position report does not pull the bar back', (t) async {
+    await open(t);
+    engine._position.add(const Duration(minutes: 10));
+    await t.pump();
+    final plus = find.byIcon(Icons.forward_10);
+    await t.tap(plus);
+    engine._position.add(const Duration(minutes: 10)); // the player has not got there yet
+    await t.pump();
+    await t.tap(plus);
+    await t.pump();
+    expect(engine.seeks, const [Duration(minutes: 10, seconds: 10), Duration(minutes: 10, seconds: 20)]);
+    expect(t.widget<SeekBar>(bar).position, const Duration(minutes: 10, seconds: 20));
+    await t.pump(const Duration(seconds: 2));
+    engine._position.add(const Duration(minutes: 5)); // later on, the player is right again
+    await t.pump();
+    await t.pump();
+    expect(t.widget<SeekBar>(bar).position, const Duration(minutes: 5));
+    await close(t);
+  });
+
+  testWidgets('phones: a tap shows the controls at once, two on a side skip, three skip 20 s', (t) async {
+    PlayerScreen.testPhone = true;
+    addTearDown(() => PlayerScreen.testPhone = false);
+    await open(t);
+    await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(bar, findsNothing);
+    const right = Offset(760, 200);
+    await t.tapAt(right);
+    await t.pump();
+    expect(bar, findsOneWidget);
+    expect(engine.seeks, isEmpty);
+    await t.tapAt(right);
+    await t.tapAt(right);
+    await t.pump();
+    expect(engine.seeks, const [Duration(seconds: 10), Duration(seconds: 20)]);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(bar, findsOneWidget);
+    await t.tapAt(right); // one tap alone hides them
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(bar, findsNothing);
+    await close(t);
+  });
+
   testWidgets('controls fade 3 seconds after they were last used', (t) async {
     await open(t);
     await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 200));
     expect(bar, findsNothing);
     await close(t);
   });
@@ -113,6 +179,7 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     expect(bar, findsOneWidget);
     await t.pump(const Duration(seconds: 2));
+    await t.pump(const Duration(milliseconds: 200));
     expect(bar, findsNothing);
     await close(t);
   });
@@ -127,6 +194,7 @@ void main() {
     engine._buffering.add(false);
     await t.pump();
     await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 200));
     expect(bar, findsNothing);
     await close(t);
   });
@@ -140,6 +208,7 @@ void main() {
     expect(bar, findsOneWidget);
     await m.moveTo(const Offset(20, 200));
     await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 200));
     expect(bar, findsNothing);
     await m.removePointer();
     await close(t);

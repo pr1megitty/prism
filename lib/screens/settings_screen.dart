@@ -12,6 +12,7 @@ import 'leaderboard_screen.dart';
 import 'login_screen.dart';
 import '../seerr/seerr_client.dart';
 import 'advanced_playback_screen.dart';
+import 'document_page.dart';
 import 'hero_settings_screen.dart';
 import 'subtitle_settings_screen.dart';
 import 'theme_editor_screen.dart';
@@ -108,6 +109,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _signOut() async {
     await api.logout();
+    await seerr.disconnect(); // the next person here must not request as this one
     PrimeIntro.seen = false; // play the intro again on the sign-in screen
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -317,8 +319,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.17.0'),
+              title: Text('PR1ME 0.18.0'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: const Text('Privacy policy'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: () => open(const DocumentPage('PRIVACY.md')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Licences'),
+              subtitle: const Text('Open source software and credits'),
+              trailing: const Icon(Icons.chevron_right_rounded, color: kText3),
+              onTap: () => open(const DocumentPage('LICENCES.md', fullTexts: true)),
             ),
           ]),
           const Padding(

@@ -19,8 +19,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.flutter.plugin.common.BinaryMessenger
@@ -94,12 +96,34 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
         try {
             when (call.method) {
                 "open" -> {
-                    open(call.argument<String>("url")!!, call.argument<Map<String, String>>("headers") ?: emptyMap())
+                    open(
+                        call.argument<String>("url")!!,
+                        call.argument<Map<String, String>>("headers") ?: emptyMap(),
+                        (call.argument<Number>("ms") ?: 0).toLong(),
+                        (call.argument<Number>("bitrate") ?: 0).toLong(),
+                    )
                     result.success(null)
                 }
-                "play" -> { player?.play(); result.success(null) }
+                "play" -> {
+                    player?.let {
+                        if (it.playbackState == Player.STATE_ENDED) it.seekTo(0)
+                        it.play()
+                    }
+                    result.success(null)
+                }
                 "pause" -> { player?.pause(); result.success(null) }
-                "seek" -> { player?.seekTo((call.argument<Number>("ms") ?: 0).toLong()); result.success(null) }
+                "seek" -> {
+                    player?.let {
+                        // fast: a keyframe within 2 s will do; decoding on to the exact frame can take
+                        // seconds in files with rare keyframes
+                        it.setSeekParameters(
+                            if (call.argument<Boolean>("fast") == true) SeekParameters(2_000_000, 2_000_000)
+                            else SeekParameters.EXACT
+                        )
+                        it.seekTo((call.argument<Number>("ms") ?: 0).toLong())
+                    }
+                    result.success(null)
+                }
                 "rate" -> { player?.setPlaybackSpeed((call.argument<Number>("rate") ?: 1.0).toFloat()); result.success(null) }
                 "volume" -> { player?.volume = (call.argument<Number>("v") ?: 1.0).toFloat(); result.success(null) }
                 "fit" -> { cover = call.argument<Boolean>("cover") == true; layoutSurface(); result.success(null) }
@@ -115,7 +139,7 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
-    private fun open(url: String, headers: Map<String, String>) {
+    private fun open(url: String, headers: Map<String, String>, startMs: Long, bitrate: Long) {
         release()
         dropped = 0
         videoDecoder = ""
@@ -133,7 +157,16 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
+        // Keep a little of what already played, so skipping back does not download it again: 15 s,
+        // or less for big files (about 30 MB; it comes out of the same memory as the video ahead).
+        val backMs = if (bitrate > 0) (30L * 8_000_000_000 / bitrate).coerceIn(0, 15_000).toInt() else 5_000
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(50_000, 50_000, 500, 1_500) // start after 0.5 s of video, not 1 s
+            .setBackBuffer(backMs, true)
+            .build()
+
         val p = ExoPlayer.Builder(activity, renderers)
+            .setLoadControl(load)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -147,7 +180,7 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
         content().addView(sv, 0, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         p.setVideoSurfaceView(sv)
 
-        p.setMediaItem(MediaItem.fromUri(url))
+        p.setMediaItem(MediaItem.fromUri(url), startMs)
         p.playWhenReady = false
         p.prepare()
         main.post(tick)
@@ -237,7 +270,9 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
             send(
                 mapOf(
                     "t" to "state",
-                    "playing" to player.isPlaying,
+                    // what was asked for, like mpv: isPlaying is also false while buffering, which
+                    // turned Pause into Play in the middle of a seek
+                    "playing" to (player.playWhenReady && player.playbackState != Player.STATE_ENDED),
                     "buffering" to (player.playbackState == Player.STATE_BUFFERING),
                     "completed" to (player.playbackState == Player.STATE_ENDED),
                     "ready" to (player.playbackState == Player.STATE_READY),

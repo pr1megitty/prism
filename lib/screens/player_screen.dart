@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../api/episodes.dart';
+import '../disk_cache.dart';
 import '../api/jellyfin_api.dart';
 import '../display/device_controls.dart';
 import '../display/display_matcher.dart';
@@ -40,13 +41,18 @@ class PlayerScreen extends StatefulWidget {
   /// Tests play through this instead of a real video engine.
   @visibleForTesting
   static PlayEngine? testEngine;
+
+  /// Tests run on a computer: true gives them the phone's tap rules.
+  @visibleForTesting
+  static bool testPhone = false;
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
 class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
   bool get _android => Platform.isAndroid;
-  bool get _desktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool get _desktop =>
+      !PlayerScreen.testPhone && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   /// The video engine in use: ExoPlayer on Android when the phone can play the file,
   /// otherwise mpv. Created when the file's details are known.
@@ -91,7 +97,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   double _subDelay = 0, _audioDelay = 0;
   String? _toast;
   double _pinch = 1.0;
-  double _tapX = 0;
   bool _fullscreen = false;
   Timer? _hide, _report, _sleep, _toastT, _hudT, _diagT, _freezeT;
   final CastSession _cast = CastSession();
@@ -316,6 +321,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     _hide?.cancel();
+    _seekT?.cancel();
+    _tapT?.cancel();
     _report?.cancel();
     _sleep?.cancel();
     _toastT?.cancel();
@@ -337,8 +344,27 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
+  /// Where a seek is heading, for a moment after it. Until the player gets there it still reports
+  /// the old place, which would throw the bar back and make a second +10 count from there.
+  Duration? _seekTarget;
+  Timer? _seekT;
+
+  /// Every jump goes through here: the bar moves at once, the picture follows.
+  void _seekTo(Duration t, {bool fast = false}) {
+    _userSeeked = true;
+    _quiet(5);
+    _seekTarget = pos = t;
+    _seekT?.cancel();
+    _seekT = Timer(const Duration(milliseconds: 1500), () => _seekTarget = null);
+    _syncNotifiers();
+    _segN.value = _segmentAt(t);
+    _eng?.seek(t, fast: fast);
+  }
+
   /// Time moved. Only tell the interface when it can actually show it.
   void _onPos(Duration v) {
+    final to = _seekTarget;
+    if (to != null && (v - to).abs() > const Duration(seconds: 4)) return;
     pos = v;
     final seg = _segmentAt(v);
     if (seg != _segN.value) _segN.value = seg;
@@ -442,6 +468,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       await e.open(
         api.streamUrl(it.id, sourceId: (src != null && src.id != it.id) ? src.id : null),
         headers: {'User-Agent': 'PR1ME/0.10'},
+        start: start,
+        bitrate: src?.bitrate,
       );
       if (e is ExoEngine) {
         final ok = await _applyExoPlan(e, f, plan);
@@ -450,7 +478,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           return;
         }
       }
-      if (start > Duration.zero) {
+      if (start > Duration.zero && !e.opensAtStart) {
         await _waitForDuration(e);
         await e.seek(start);
       }
@@ -472,6 +500,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _switchTo(Item it) async {
     api.reportStop(_item.id, _ticks);
+    _seekTarget = null; // it belongs to the old video
     setState(() {
       _item = it;
       _full = null;
@@ -557,7 +586,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           AspectRatio(
             aspectRatio: 16 / 9,
             child: Stack(fit: StackFit.expand, children: [
-              Image.network(api.imageUrl(next.id, h: 360), fit: BoxFit.cover,
+              serverImage(api.imageUrl(next.id, h: 360), fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => ColoredBox(color: kSurface2)),
               Positioned(
                 top: 4,
@@ -865,6 +894,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _open(pos);
       return;
     }
+    // the server may first have to take the text out of the file: say the tap was heard
+    if (e is ExoEngine && stream != null) _showToast('Loading subtitles');
     await e.setSubtitleTrack(t);
     if (e.kind == 'mpv') {
       await _prop(e.mpv as dynamic, 'sub-visibility', picture ? 'yes' : 'no');
@@ -1079,6 +1110,39 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _scheduleHide();
   }
 
+  /// Play/Pause: the icon changes with the tap, not when the player reports back.
+  void _togglePlay() {
+    final e = _eng;
+    if (e == null) return;
+    final want = !playing;
+    setState(() => playing = want);
+    want ? e.play() : e.pause();
+    _scheduleHide();
+  }
+
+  Timer? _tapT; // running = a tap now is the second of a double tap
+  int _tapSide = 0;
+
+  /// A tap on the picture. Phones: two on the same side skip 10 s, and each further one 10 s more.
+  /// Not onDoubleTap: that recogniser holds every single tap back for 300 ms to see if another comes.
+  void _tapVideo(double x, double width) {
+    final side = _desktop || _panel != null ? 0 : (x < width * 0.35 ? -1 : (x > width * 0.65 ? 1 : 0));
+    final again = side != 0 && side == _tapSide && (_tapT?.isActive ?? false);
+    _tapT?.cancel();
+    _tapSide = side;
+    // Showing the controls is instant. Hiding them waits on the sides only, where the tap may
+    // still turn out to be half of a skip.
+    final hideLater = side != 0 && showControls && !again;
+    _tapT = Timer(const Duration(milliseconds: 300), () {
+      if (hideLater && mounted && showControls) _toggleControls();
+    });
+    if (again) {
+      _seekBy(side * 10);
+    } else if (!hideLater) {
+      _toggleControls();
+    }
+  }
+
   void _toggleControls() {
     if (_panel != null) {
       setState(() => _panel = null);
@@ -1101,13 +1165,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _seekBy(int seconds) {
-    _userSeeked = true;
     var t = pos + Duration(seconds: seconds);
     if (t < Duration.zero) t = Duration.zero;
     if (dur > Duration.zero && t > dur) t = dur;
-    _quiet(5);
-    _eng?.seek(t);
-    _syncNotifiers();
+    _seekTo(t, fast: true);
     setState(() => showControls = true);
     _scheduleHide();
   }
@@ -1327,7 +1388,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // taps on the title belong to the picture under it
           Expanded(
+              child: IgnorePointer(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1343,7 +1406,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     style: TextStyle(fontSize: c ? 12.5 : 13.5, color: kText2)),
               ],
             ),
-          ),
+          )),
           SizedBox(width: c ? 8 : 12),
           SizedBox(
             child: Row(
@@ -1406,7 +1469,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           ),
           tooltip: playing ? 'Pause' : 'Play',
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-          onPressed: () => _eng?.playOrPause(),
+          onPressed: _togglePlay,
         ),
         SizedBox(width: c ? 18 : 26),
         IconButton(
@@ -1416,6 +1479,47 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       ],
     );
   }
+
+  /// Everything drawn over the picture while the controls show. Empty places let taps through.
+  Widget _controls() => Stack(
+        key: const ValueKey(true),
+        fit: StackFit.expand,
+        children: [
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  // scrims only at the edges: the middle of the picture stays clean
+                  colors: [Color(0x9E000000), Colors.transparent, Colors.transparent, Color(0xC7000000)],
+                  stops: [0.0, 0.24, 0.6, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _topBar(),
+                _centerControls(),
+                MouseRegion(
+                  onEnter: (_) {
+                    _overBar = true;
+                    _scheduleHide();
+                  },
+                  onExit: (_) {
+                    _overBar = false;
+                    _scheduleHide();
+                  },
+                  child: _bottomBar(),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
 
   Widget _bottomBar() {
     final c = _compact;
@@ -1441,10 +1545,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
                   chapters: _full?.chapters ?? const <Chapter>[],
                   onSeek: (t) {
-                    _userSeeked = true;
-                    _quiet(5);
-                    _eng?.seek(t);
-                    _posN.value = t;
+                    _seekTo(t, fast: true);
                     _scheduleHide();
                   },
                 ),
@@ -1593,7 +1694,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent) {
               if (event.logicalKey == LogicalKeyboardKey.space) {
-                _eng?.playOrPause();
+                _togglePlay();
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -1648,20 +1749,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               GestureDetector(
                 // catch touches anywhere, even where nothing else is drawn (controls hidden)
                 behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                // Phones: double-tap the sides to seek. Not on desktop: quick clicks (on the seek
-                // buttons too) were read as a double-click and flipped fullscreen. Fullscreen is
-                // only the F key and the Fullscreen button there.
-                onDoubleTapDown: _desktop ? null : (d) => _tapX = d.localPosition.dx,
-                onDoubleTap: _desktop
-                    ? null
-                    : () {
-                        if (_tapX < width * 0.35) {
-                          _seekBy(-10);
-                        } else if (_tapX > width * 0.65) {
-                          _seekBy(10);
-                        }
-                      },
+                onTapUp: (d) => _tapVideo(d.localPosition.dx, width),
                 onLongPressStart: (_) => _setBoost(true),
                 onLongPressEnd: (_) => _setBoost(false),
                 onLongPressCancel: () => _setBoost(false),
@@ -1716,120 +1804,89 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       Center(
                         child: IgnorePointer(child: _pill(_toast!)),
                       ),
-                    if (showControls)
-                      Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            // scrims only at the edges: the middle of the picture stays clean
-                            colors: [Color(0x9E000000), Colors.transparent, Colors.transparent, Color(0xC7000000)],
-                            stops: [0.0, 0.24, 0.6, 1.0],
-                          ),
-                        ),
-                        child: SafeArea(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              _topBar(),
-                              _centerControls(),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  MouseRegion(
-                                    onEnter: (_) {
-                                      _overBar = true;
-                                      _scheduleHide();
-                                    },
-                                    onExit: (_) {
-                                      _overBar = false;
-                                      _scheduleHide();
-                                    },
-                                    child: _bottomBar(),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    Positioned(
-                      right: 0,
-                      bottom: showControls ? (compact ? 64 : 92) : (compact ? 16 : 28),
-                      child: SafeArea(
-                        child: ValueListenableBuilder<Segment?>(
-                          valueListenable: _segN,
-                          builder: (context, seg, _) {
-                            if (seg == null || _cast.active) return const SizedBox.shrink();
-                            final next = seg.type == 'Outro' ? _nextEpisode() : null;
-                            if (next != null) {
-                              if (_upNextHidden == '${_item.id}@${seg.start}') return const SizedBox.shrink();
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 24),
-                                child: _upNext(next, seg),
-                              );
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 24),
-                              child: FilledButton.tonal(
-                                onPressed: () {
-                                  _userSeeked = true;
-                                  _quiet(5);
-                                  _eng?.seek(seg.end);
-                                  _syncNotifiers();
-                                },
-                                child: Text(_segLabel(seg.type)),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    ListenableBuilder(
-                      listenable: _cast,
-                      builder: (context, _) {
-                        if (!_cast.active) return const SizedBox.shrink();
-                        return IgnorePointer(
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.cast_connected, size: 54, color: Colors.white70),
-                                const SizedBox(height: 10),
-                                Text('Casting to ${_cast.device!.name}',
-                                    style: const TextStyle(fontSize: 18, color: Colors.white70)),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (showDiag)
-                      Positioned(
-                        top: compact ? 60 : 84,
-                        left: compact ? 12 : 28,
-                        child: _diagBox(),
-                      ),
                   ],
                 ),
               ),
-              // The panel sits beside the video gesture layer, not inside it: its swipes and taps
-              // never reach the volume/brightness swipe, double-tap seek or hold-for-2x.
-              if (panel != null)
-                Align(
-                  alignment: Alignment.topRight,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(8, panelTop, compact ? 8 : 20, compact ? 8 : 16),
-                      child: GestureDetector(
-                        // a touch between the panel's rows must not fall through to the video
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {},
-                        child: panel,
-                      ),
-                    ),
+              // The buttons sit beside the video's gesture layer, not inside it: they answer to a
+              // tap alone and never wait for its double tap, hold or swipe to be ruled out.
+              AnimatedSwitcher(
+                duration: Motion.micro,
+                layoutBuilder: (now, old) => Stack(fit: StackFit.expand, children: [...old, if (now != null) now]),
+                child: !showControls ? const SizedBox.shrink(key: ValueKey(false)) : _controls(),
+              ),
+              Positioned(
+                right: 0,
+                bottom: showControls ? (compact ? 64 : 92) : (compact ? 16 : 28),
+                child: SafeArea(
+                  child: ValueListenableBuilder<Segment?>(
+                    valueListenable: _segN,
+                    builder: (context, seg, _) {
+                      if (seg == null || _cast.active) return const SizedBox.shrink();
+                      final next = seg.type == 'Outro' ? _nextEpisode() : null;
+                      if (next != null) {
+                        if (_upNextHidden == '${_item.id}@${seg.start}') return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 24),
+                          child: _upNext(next, seg),
+                        );
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 24),
+                        child: FilledButton.tonal(
+                          onPressed: () => _seekTo(seg.end),
+                          child: Text(_segLabel(seg.type)),
+                        ),
+                      );
+                    },
                   ),
                 ),
+              ),
+              ListenableBuilder(
+                listenable: _cast,
+                builder: (context, _) {
+                  if (!_cast.active) return const SizedBox.shrink();
+                  return IgnorePointer(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.cast_connected, size: 54, color: Colors.white70),
+                          const SizedBox(height: 10),
+                          Text('Casting to ${_cast.device!.name}',
+                              style: const TextStyle(fontSize: 18, color: Colors.white70)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              if (showDiag)
+                Positioned(
+                  top: compact ? 60 : 84,
+                  left: compact ? 12 : 28,
+                  child: _diagBox(),
+                ),
+              AnimatedSwitcher(
+                duration: Motion.micro,
+                layoutBuilder: (now, old) => Stack(fit: StackFit.expand, children: [...old, if (now != null) now]),
+                child: panel == null
+                    ? const SizedBox.shrink()
+                    : Align(
+                          key: ValueKey(_panel),
+                          alignment: Alignment.topRight,
+                          child: SafeArea(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(8, panelTop, compact ? 8 : 20, compact ? 8 : 16),
+                              child: GestureDetector(
+                                // a touch between the panel's rows must not fall through to the video
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {},
+                                child: panel,
+                              ),
+                            ),
+                          ),
+                      ),
+              ),
                 ],
               ),
             ),

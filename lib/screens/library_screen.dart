@@ -26,6 +26,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       bottom: false,
       child: FutureBuilder<List<Item>>(
         future: _views,
+        initialData: api.kept('views'),
         builder: (context, snap) {
           if (snap.hasError) {
             return EmptyState(

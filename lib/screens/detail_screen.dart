@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import 'series_screen.dart';
 import '../player/labels.dart';
 import '../theme.dart';
@@ -254,7 +255,7 @@ class _DetailScreenState extends State<DetailScreen> {
         child: AspectRatio(
           aspectRatio: isEp ? 16 / 9 : 2 / 3,
           child: item.hasPrimary
-              ? Image.network(api.imageUrl(item.id, h: 600),
+              ? serverImage(api.imageUrl(item.id, h: 600),
                   fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: kSurface))
               : Container(color: kSurface),
         ),
@@ -273,7 +274,7 @@ class _DetailScreenState extends State<DetailScreen> {
         children: [
           Container(color: kSurface),
           if (url != null)
-            Image.network(url,
+            serverImage(url,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.35),
                 errorBuilder: (_, __, ___) => const SizedBox()),

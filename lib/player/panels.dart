@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../api/episodes.dart';
+import '../disk_cache.dart';
 import '../api/jellyfin_api.dart';
 import '../subtitles/sub_style.dart';
 import '../theme.dart';
@@ -809,7 +810,7 @@ class _EpisodeListState extends State<_EpisodeList> {
                       children: [
                         Container(color: Colors.white10),
                         if (e.hasPrimary)
-                          Image.network(api.imageUrl(e.id, h: 200),
+                          serverImage(api.imageUrl(e.id, h: 200),
                               fit: BoxFit.cover,
                               cacheWidth: 300,
                               errorBuilder: (_, __, ___) => const SizedBox()),

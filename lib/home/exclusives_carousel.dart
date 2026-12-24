@@ -4,32 +4,26 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../server_config.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
 /// Picks the titles for the banner, following what the admin set on the server.
-Future<List<Item>> loadHeroItems(HeroConfig c) async {
-  List<Item> items;
-  switch (c.mode) {
-    case 'favourites':
-      items = await api.byIds(c.ids);
-      break;
-    case 'collection':
-      if (c.collectionId == null) {
-        items = [];
-      } else {
-        items = (await api.children(c.collectionId!))
-            .where((i) => i.type == 'Movie' || i.type == 'Series')
-            .toList()
-          ..shuffle();
-      }
-      break;
-    case 'random':
-      items = await api.randomPicks(c.count * 2, unplayedOnly: !c.showPlayed);
-      break;
-    default:
-      items = await api.recentlyAdded(c.count * 2, unplayedOnly: !c.showPlayed);
+Future<List<Item>> loadHeroItems(HeroConfig c) async => _pick(
+    c,
+    switch (c.mode) {
+      'favourites' => await api.byIds(c.ids, keep: 'hero'),
+      'collection' =>
+        c.collectionId == null ? <Item>[] : await api.children(c.collectionId!, keep: 'hero'),
+      'random' => await api.randomPicks(c.count * 2, unplayedOnly: !c.showPlayed, keep: 'hero'),
+      _ => await api.recentlyAdded(c.count * 2, unplayedOnly: !c.showPlayed, keep: 'hero'),
+    });
+
+List<Item> _pick(HeroConfig c, List<Item> items) {
+  if (c.mode == 'favourites') items = JellyfinApi.inOrder(c.ids, items);
+  if (c.mode == 'collection') {
+    items = items.where((i) => i.type == 'Movie' || i.type == 'Series').toList()..shuffle();
   }
   if (!c.showPlayed) items = items.where((i) => !i.played).toList();
   items = items.where((i) => i.hasPrimary).toList();
@@ -51,9 +45,29 @@ Future<HeroLoad> loadHero(HeroConfig c) async {
   if (c.mode != 'server') return HeroLoad(await loadHeroItems(c), c);
   final j = await api.tbdExclusive();
   if (j == null) return HeroLoad(const [], c);
+  return _plugin(c, j, await api.byIds([for (final e in _entries(j)) '${e['id']}'], keep: 'hero'));
+}
+
+/// The banner as it was at the last start, or null.
+HeroLoad? keptHero(HeroConfig c) {
+  try {
+    final items = api.kept('hero');
+    if (items == null) return null;
+    if (c.mode != 'server') return HeroLoad(_pick(c, items), c);
+    final j = diskCache.kept('heroPlugin');
+    if (j is! Map<String, dynamic>) return null;
+    return _plugin(c, j, JellyfinApi.inOrder([for (final e in _entries(j)) '${e['id']}'], items));
+  } catch (_) {
+    return null;
+  }
+}
+
+List<Map> _entries(Map<String, dynamic> j) =>
+    [for (final e in (j['favourites'] as List?) ?? const []) if (e is Map) e];
+
+HeroLoad _plugin(HeroConfig c, Map<String, dynamic> j, List<Item> items) {
   String key(Object? id) => '$id'.replaceAll('-', '');
-  final list = [for (final e in (j['favourites'] as List?) ?? const []) if (e is Map) e];
-  final items = await api.byIds([for (final e in list) '${e['id']}']);
+  final list = _entries(j);
   final heading = '${j['heading'] ?? ''}'.trim();
   return HeroLoad(
     items,
@@ -247,11 +261,10 @@ class _ExclusivesCarouselState extends State<ExclusivesCarousel> with TickerProv
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(kRadiusArt),
-                        child: Image.network(
+                        child: serverImage(
                           api.imageUrl(widget.images[it.id] ?? it.id, h: 560),
                           fit: BoxFit.cover,
                           cacheWidth: (cardW * 2).round(),
-                          gaplessPlayback: true,
                           errorBuilder: (_, __, ___) => ColoredBox(color: kSurface),
                         ),
                       ),

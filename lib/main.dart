@@ -1,32 +1,44 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'api/jellyfin_api.dart';
+import 'disk_cache.dart';
 import 'display/device_controls.dart';
 import 'display/display_matcher.dart';
+import 'net.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'theme_sync.dart';
 
-Future<void> main() async {
+/// The zone gives every plain `http.get` in the app the one shared client (see AppClient).
+void main() {
+  final client = AppClient();
+  http.runWithClient(_run, () => client);
+}
+
+Future<void> _run() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     await windowManager.ensureInitialized();
   }
   await lockPortrait();
+  diskCache.root = Directory.systemTemp;
   await api.load();
   await settings.load();
   await themeSync.loadCached(); // last known theme, so the first frame already has the right colours
   runApp(const PrismApp());
   themeSync.refresh(); // then check the server for changes
   displayMatcher.highRefresh(); // phones: use the fastest screen mode for the interface
+  Timer(const Duration(seconds: 20), diskCache.prune);
 }
 
 /// Lets you drag lists with the mouse on Windows, not only with touch. No scrollbars anywhere.

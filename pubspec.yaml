@@ -1,7 +1,7 @@
 name: prism
 description: Direct-play Jellyfin client for Android and Windows.
 publish_to: none
-version: 0.17.0+28
+version: 0.18.0+29
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -26,6 +26,12 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    # shown under Settings > About, and the same files people read on GitHub
+    - PRIVACY.md
+    - LICENCES.md
+    - LICENSE
+    - assets/fonts/OFL-Archivo.txt
+    - assets/fonts/OFL-Inter.txt
   # Open Font License: assets/fonts/OFL-*.txt
   fonts:
     - family: Archivo

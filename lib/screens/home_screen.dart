@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../home/exclusives_carousel.dart';
 import '../server_config.dart';
 import '../theme.dart';
@@ -13,47 +16,78 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+/// Home opens with what it showed last time (see DiskCache) and every part then updates in place:
+/// nothing is taken off the screen while its replacement loads.
 class _HomeScreenState extends State<HomeScreen> {
-  late final Future<List<Item>> _views = api.views();
+  List<Item>? _views = api.kept('views');
+  Object? _error; // the server can't be reached and there is nothing to show
+  Timer? _again;
 
   @override
   void initState() {
     super.initState();
+    libraryChanged.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    libraryChanged.removeListener(_load);
+    _again?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    _again?.cancel();
     serverConfig.load();
+    try {
+      final v = await api.views();
+      if (!mounted) return;
+      final back = _error != null;
+      setState(() {
+        _views = v;
+        _error = null;
+      });
+      if (back) libraryChanged.value++; // the rows gave up too
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e);
+      _again = Timer(const Duration(seconds: 10), _load);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: libraryChanged,
-      builder: (context, v, _) => ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          _Banner(key: ValueKey('banner$v')),
+    final views = _views;
+    if (views == null && _error != null) {
+      return EmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'Home didn’t load',
+        message: friendlyError(_error!),
+        onAction: _load,
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 40),
+      children: [
+        const _Banner(),
+        ItemRow(
+          title: 'Continue watching',
+          loader: api.resume,
+          keep: 'resume',
+          wide: true,
+          removable: true,
+          playDirect: true,
+        ),
+        ItemRow(title: 'Libraries', loader: api.views, keep: 'views', wide: true),
+        for (final lib in views ?? const <Item>[])
           ItemRow(
-            key: ValueKey('resume$v'),
-            title: 'Continue watching',
-            loader: api.resume,
-            wide: true,
-            removable: true,
-            playDirect: true,
+            key: ValueKey(lib.id),
+            title: 'Latest in ${lib.name}',
+            loader: () => api.latest(lib.id),
+            keep: 'latest ${lib.id}',
           ),
-          ItemRow(title: 'Libraries', loader: api.views, wide: true),
-          FutureBuilder<List<Item>>(
-            future: _views,
-            builder: (context, snap) => Column(
-              children: [
-                for (final lib in snap.data ?? const <Item>[])
-                  ItemRow(
-                    key: ValueKey('${lib.id}-$v'),
-                    title: 'Latest in ${lib.name}',
-                    loader: () => api.latest(lib.id),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -80,7 +114,7 @@ class _TopBar extends StatelessWidget {
 
 /// The home banner. What it shows is decided by the admin (Settings > Admin > Home banner).
 class _Banner extends StatelessWidget {
-  const _Banner({super.key});
+  const _Banner();
 
   @override
   Widget build(BuildContext context) {
@@ -110,31 +144,63 @@ class _ExclusivesLoader extends StatefulWidget {
 }
 
 class _ExclusivesLoaderState extends State<_ExclusivesLoader> with AutomaticKeepAliveClientMixin {
-  late final Future<HeroLoad> _f = loadHero(widget.config);
+  late HeroLoad? _r = keptHero(widget.config);
+  Timer? _again;
 
   @override
   bool get wantKeepAlive => true; // see ItemRow
 
   @override
+  void initState() {
+    super.initState();
+    libraryChanged.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    libraryChanged.removeListener(_load);
+    _again?.cancel();
+    super.dispose();
+  }
+
+  static String _what(HeroLoad r) => [
+        r.config.heading,
+        r.config.autoplay,
+        r.config.height,
+        ...[for (final i in r.items) i.id]..sort(),
+      ].join('|');
+
+  Future<void> _load() async {
+    _again?.cancel();
+    try {
+      final r = await loadHero(widget.config);
+      final old = _r;
+      // The same titles in another order, or another random pick, would swap posters under the
+      // viewer's eyes: those wait for the next start.
+      if (!mounted || (old != null && old.items.isNotEmpty && (widget.config.mode == 'random' || _what(old) == _what(r)))) {
+        return;
+      }
+      setState(() => _r = r);
+    } catch (_) {
+      if (mounted) _again = Timer(const Duration(seconds: 10), _load);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     super.build(context);
-    return FutureBuilder<HeroLoad>(
-      future: _f,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return SizedBox(height: widget.config.height + 40);
-        }
-        final r = snap.data;
-        if (r == null || r.items.isEmpty) return const SizedBox(height: 16);
-        return ExclusivesCarousel(
-          items: r.items,
-          images: r.images,
-          names: r.names,
-          heading: r.config.heading,
-          autoplaySec: r.config.autoplay,
-          bannerHeight: r.config.height * phoneScale(context),
-        );
-      },
+    final r = _r;
+    if (r == null) return SizedBox(height: widget.config.height * phoneScale(context) + 40);
+    if (r.items.isEmpty) return const SizedBox(height: 16);
+    return ExclusivesCarousel(
+      key: ValueKey(_what(r)),
+      items: r.items,
+      images: r.images,
+      names: r.names,
+      heading: r.config.heading,
+      autoplaySec: r.config.autoplay,
+      bannerHeight: r.config.height * phoneScale(context),
     );
   }
 }
@@ -147,19 +213,46 @@ class _ContinueHero extends StatefulWidget {
 }
 
 class _ContinueHeroState extends State<_ContinueHero> {
-  late final Future<Item?> _f = _load();
+  late Item? _item = api.kept('resume')?.firstOrNull;
+  late bool _loaded = _item != null;
+  Timer? _again;
 
-  Future<Item?> _load() async {
-    try {
-      final r = await api.resume();
-      if (r.isNotEmpty) return r.first;
-      final views = await api.views();
-      for (final v in views) {
-        final l = await api.latest(v.id);
-        if (l.isNotEmpty) return l.first;
-      }
-    } catch (_) {}
+  @override
+  void initState() {
+    super.initState();
+    libraryChanged.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    libraryChanged.removeListener(_load);
+    _again?.cancel();
+    super.dispose();
+  }
+
+  Future<Item?> _find() async {
+    final r = await api.resume();
+    if (r.isNotEmpty) return r.first;
+    for (final v in await api.views()) {
+      final l = await api.latest(v.id);
+      if (l.isNotEmpty) return l.first;
+    }
     return null;
+  }
+
+  Future<void> _load() async {
+    _again?.cancel();
+    try {
+      final it = await _find();
+      if (!mounted) return;
+      setState(() {
+        _item = it;
+        _loaded = true;
+      });
+    } catch (_) {
+      if (mounted) _again = Timer(const Duration(seconds: 10), _load);
+    }
   }
 
   void _play(BuildContext context, Item item) {
@@ -181,17 +274,9 @@ class _ContinueHeroState extends State<_ContinueHero> {
       SizeClass.medium => 400.0,
       _ => (size.height * 0.6).clamp(380.0, 560.0),
     };
-    return FutureBuilder<Item?>(
-      future: _f,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return Container(height: h, color: kSurface);
-        }
-        final item = snap.data;
-        if (item == null) return const _TopBar();
-        return _hero(context, item, h);
-      },
-    );
+    if (!_loaded) return Container(height: h, color: kSurface);
+    final item = _item;
+    return item == null ? const _TopBar() : _hero(context, item, h);
   }
 
   Widget _hero(BuildContext context, Item item, double h) {
@@ -222,7 +307,7 @@ class _ContinueHeroState extends State<_ContinueHero> {
         children: [
           ColoredBox(color: kSurface),
           if (img != null)
-            Image.network(img,
+            serverImage(img,
                 fit: BoxFit.cover,
                 alignment: compact ? Alignment.center : Alignment.topCenter,
                 errorBuilder: (_, __, ___) => const SizedBox()),

@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../disk_cache.dart';
+import '../server_config.dart';
 import 'episodes.dart';
 
 class Person {
@@ -366,6 +368,25 @@ class JellyfinApi {
     userName = _p.getString('userName');
     deviceId = _p.getString('deviceId') ?? _genId();
     await _p.setString('deviceId', deviceId);
+    _openCache();
+  }
+
+  void _openCache() {
+    diskCache.open('$server $userId');
+    serverConfig.reset();
+  }
+
+  /// Servers that answered an http address by sending us to https.
+  final Map<String, String> _moved = {};
+
+  /// The server now insists on https: use that from here on, for this and every later start.
+  void movedToHttps(Uri from, Uri to) {
+    if (from.path != to.path) return;
+    _moved[from.origin] = to.origin;
+    if (server == from.origin || server.startsWith('${from.origin}/')) {
+      server = server.replaceFirst(from.origin, to.origin);
+      _p.setString('server', server);
+    }
   }
 
   String _genId() {
@@ -388,9 +409,18 @@ class JellyfinApi {
 
   Future<void> login(String url, String user, String pw) async {
     var s = url.trim();
-    if (!s.contains('://')) s = 'http://$s';
+    final bare = !s.contains('://');
     while (s.endsWith('/')) {
       s = s.substring(0, s.length - 1);
+    }
+    if (bare) {
+      // no http:// or https:// typed: the encrypted one if the server has it
+      try {
+        final r = await http.get(Uri.parse('https://$s/System/Info/Public')).timeout(const Duration(seconds: 6));
+        s = '${r.statusCode == 200 ? 'https' : 'http'}://$s';
+      } catch (_) {
+        s = 'http://$s';
+      }
     }
     final r = await http.post(
       Uri.parse('$s/Users/AuthenticateByName'),
@@ -405,7 +435,8 @@ class JellyfinApi {
           : 'Server replied ${r.statusCode}${short.isEmpty ? '' : ': $short'}');
     }
     final j = jsonDecode(utf8.decode(r.bodyBytes));
-    server = s;
+    final origin = Uri.parse(s).origin;
+    server = s.replaceFirst(origin, _moved[origin] ?? origin);
     token = j['AccessToken'];
     userId = j['User']['Id'];
     userName = j['User']['Name'];
@@ -413,20 +444,37 @@ class JellyfinApi {
     await _p.setString('token', token!);
     await _p.setString('userId', userId!);
     await _p.setString('userName', userName ?? '');
+    _openCache();
   }
 
   Future<void> logout() async {
+    // end it on the server too, so the old sign-in is useless to anyone; offline, only here
+    _post('/Sessions/Logout', {});
     token = null;
     await _p.remove('token');
+    await diskCache.clear();
   }
 
-  Future<dynamic> _get(String path, [Map<String, String>? q]) async {
+  /// [keep] stores the answer on disk under that name, for [kept] at the next start.
+  Future<dynamic> _get(String path, [Map<String, String>? q, String? keep]) async {
     final r = await http.get(
       Uri.parse('$server$path').replace(queryParameters: q),
       headers: _h,
     );
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode} on $path');
-    return jsonDecode(utf8.decode(r.bodyBytes));
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (keep != null) diskCache.keep(keep, j);
+    return j;
+  }
+
+  /// The list a [_get] stored earlier, or null.
+  List<Item>? kept(String keep) {
+    try {
+      final j = diskCache.kept(keep);
+      return j == null ? null : _items(j);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _post(String path, Map<String, dynamic> body) async {
@@ -438,26 +486,25 @@ class JellyfinApi {
   List<Item> _items(dynamic j) =>
       ((j is Map ? j['Items'] : j) as List).map((e) => Item.fromJson(e)).toList();
 
-  Future<List<Item>> views() async => _items(await _get('/Users/$userId/Views'));
+  Future<List<Item>> views() async => _items(await _get('/Users/$userId/Views', null, 'views'));
 
   Future<List<Item>> resume() async => _items(await _get(
       '/Users/$userId/Items/Resume',
-      {'Limit': '12', 'MediaTypes': 'Video', 'Fields': 'Overview'}));
+      {'Limit': '12', 'MediaTypes': 'Video', 'Fields': 'Overview'}, 'resume'));
 
   Future<List<Item>> latest(String parentId) async => _items(await _get(
       '/Users/$userId/Items/Latest',
-      {'ParentId': parentId, 'Limit': '16', 'Fields': 'Overview'}));
+      {'ParentId': parentId, 'Limit': '16', 'Fields': 'Overview'}, 'latest $parentId'));
 
-  Future<List<Item>> children(String parentId) async => _items(await _get(
+  Future<List<Item>> children(String parentId, {String? keep}) async => _items(await _get(
       '/Users/$userId/Items', {
         'ParentId': parentId,
         'SortBy': 'ParentIndexNumber,IndexNumber,SortName',
         'SortOrder': 'Ascending',
         'Limit': '500',
         'Fields': 'Overview',
-      }));
+      }, keep));
 
-  /// Seasons of a series, in order.
   /// Library browsing with sort, filter, genre and starting-letter ('#' = not a letter).
   Future<({List<Item> items, int total})> browse({
     String? parentId,
@@ -623,12 +670,16 @@ class JellyfinApi {
 
   // ---------------------------------------------------------------- lists
 
-  Future<List<Item>> byIds(List<String> ids) async {
-    if (ids.isEmpty) return [];
-    final list = _items(await _get('/Users/$userId/Items', {
-      'Ids': ids.join(','),
-      'Fields': 'Overview',
-    }));
+  Future<List<Item>> byIds(List<String> ids, {String? keep}) async => ids.isEmpty
+      ? []
+      : inOrder(
+          ids,
+          _items(await _get('/Users/$userId/Items', {
+            'Ids': ids.join(','),
+            'Fields': 'Overview',
+          }, keep)));
+
+  static List<Item> inOrder(List<String> ids, List<Item> list) {
     final map = {for (final i in list) i.id.replaceAll('-', ''): i};
     return [
       for (final id in ids)
@@ -640,7 +691,7 @@ class JellyfinApi {
   /// filtered for this user) plus its settings. Null when the server has no such plugin.
   Future<Map<String, dynamic>?> tbdExclusive() async {
     try {
-      final j = await _get('/TbdExclusive/favourites');
+      final j = await _get('/TbdExclusive/favourites', null, 'heroPlugin');
       return j is Map<String, dynamic> ? j : null;
     } catch (_) {
       return null;
@@ -658,7 +709,7 @@ class JellyfinApi {
         'Fields': 'Overview',
       }));
 
-  Future<List<Item>> recentlyAdded(int limit, {bool unplayedOnly = false}) async =>
+  Future<List<Item>> recentlyAdded(int limit, {bool unplayedOnly = false, String? keep}) async =>
       _items(await _get('/Users/$userId/Items', {
         'Recursive': 'true',
         'IncludeItemTypes': 'Movie,Series',
@@ -667,9 +718,9 @@ class JellyfinApi {
         'Limit': '$limit',
         'Fields': 'Overview',
         if (unplayedOnly) 'IsPlayed': 'false',
-      }));
+      }, keep));
 
-  Future<List<Item>> randomPicks(int limit, {bool unplayedOnly = false}) async =>
+  Future<List<Item>> randomPicks(int limit, {bool unplayedOnly = false, String? keep}) async =>
       _items(await _get('/Users/$userId/Items', {
         'Recursive': 'true',
         'IncludeItemTypes': 'Movie,Series',
@@ -677,7 +728,7 @@ class JellyfinApi {
         'Limit': '$limit',
         'Fields': 'Overview',
         if (unplayedOnly) 'IsPlayed': 'false',
-      }));
+      }, keep));
 
   /// Collections plus libraries, for the admin banner picker.
   Future<List<Item>> collectionsAndLibraries() async {
@@ -787,6 +838,7 @@ class JellyfinApi {
           if (v is Map) out[k] = Map<String, dynamic>.from(v);
         } catch (_) {}
       }
+      diskCache.keep('config', out);
       return out;
     } catch (_) {
       return null;

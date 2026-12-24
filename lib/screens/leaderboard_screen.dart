@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
@@ -141,7 +142,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           clipBehavior: Clip.antiAlias,
           alignment: Alignment.center,
           child: u['image'] == true
-              ? Image.network(api.userImageUrl(id, h: (size * 2).round()),
+              ? serverImage(api.userImageUrl(id, h: (size * 2).round()),
                   width: size,
                   height: size,
                   fit: BoxFit.cover,

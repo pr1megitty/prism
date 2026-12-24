@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/episodes.dart';
+import '../disk_cache.dart';
 import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
 import '../theme.dart';
@@ -607,7 +608,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   borderRadius: BorderRadius.circular(kRadiusArt),
                   child: Stack(fit: StackFit.expand, children: [
                     e.hasPrimary
-                        ? Image.network(api.imageUrl(e.id, h: 300), fit: BoxFit.cover,
+                        ? serverImage(api.imageUrl(e.id, h: 300), fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Container(color: Colors.white10))
                         : Container(color: Colors.white10),
                     if (p != null)
@@ -757,10 +758,10 @@ class _SeriesScreenState extends State<SeriesScreen> {
       width: double.infinity,
       child: Stack(fit: StackFit.expand, children: [
         if (url != null)
-          Image.network(url, fit: BoxFit.cover, alignment: Alignment.topCenter,
+          serverImage(url, fit: BoxFit.cover, alignment: Alignment.topCenter,
               errorBuilder: (_, __, ___) => Container(color: Colors.white10))
         else if (_series.hasPrimary)
-          Image.network(api.imageUrl(_series.id, h: 900), fit: BoxFit.cover, alignment: Alignment.topCenter,
+          serverImage(api.imageUrl(_series.id, h: 900), fit: BoxFit.cover, alignment: Alignment.topCenter,
               errorBuilder: (_, __, ___) => Container(color: Colors.white10))
         else
           Container(color: Colors.white10),
@@ -820,7 +821,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
     final poster = _series.hasPrimary
         ? ClipRRect(
             borderRadius: BorderRadius.circular(kRadiusArt),
-            child: Image.network(api.imageUrl(_series.id, h: 700), width: 240, fit: BoxFit.cover,
+            child: serverImage(api.imageUrl(_series.id, h: 700), width: 240, fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox(width: 240, height: 360)),
           )
         : const SizedBox(width: 240, height: 360);

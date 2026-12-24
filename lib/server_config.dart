@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'api/jellyfin_api.dart';
+import 'disk_cache.dart';
 import 'subtitles/sub_style.dart';
 
 /// Bumped when the server-wide settings were (re)loaded or changed.
@@ -94,17 +95,34 @@ class ServerConfig {
     return _loading ??= _load();
   }
 
+  /// A new sign-in may be another server: forget this one's, use what was kept from the last start.
+  void reset() {
+    _loading = null;
+    loaded = false;
+    _apply({});
+    final j = diskCache.kept('config');
+    if (j is! Map) return;
+    try {
+      _apply({for (final e in j.entries) '${e.key}': Map<String, dynamic>.from(e.value as Map)});
+      loaded = true;
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     final r = await api.readServerJsons(['subs', 'subsPhone', 'hero']);
     if (r == null) {
       _loading = null; // try again next time
       return;
     }
+    _apply(r);
+    loaded = true;
+    serverConfigChanged.value++;
+  }
+
+  void _apply(Map<String, Map<String, dynamic>> r) {
     subDefault = r['subs'] != null ? SubStyle.fromJson(r['subs']!) : null;
     subDefaultPhone = r['subsPhone'] != null ? SubStyle.fromJson(r['subsPhone']!) : null;
     hero = r['hero'] != null ? HeroConfig.fromJson(r['hero']!) : const HeroConfig();
-    loaded = true;
-    serverConfigChanged.value++;
   }
 
   Future<void> saveHero(HeroConfig? c) async {

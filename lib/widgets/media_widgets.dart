@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../screens/detail_screen.dart';
 import '../screens/list_screen.dart';
 import '../screens/player_screen.dart';
@@ -156,12 +158,11 @@ class _PosterCardState extends State<PosterCard> {
           children: [
             ColoredBox(color: kSurface),
             if (backdrop != null || item.hasPrimary)
-              Image.network(
+              serverImage(
                 backdrop != null
                     ? api.imageUrl(backdrop, type: 'Backdrop', h: 300)
                     : api.imageUrl(item.id),
                 fit: BoxFit.cover,
-                gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => const SizedBox(),
               )
             else
@@ -289,6 +290,10 @@ class ItemRow extends StatefulWidget {
   final bool wide; // only used for the loading placeholder size
   final bool removable; // press and hold offers "Remove from Continue watching"
   final bool playDirect; // a tap plays instead of opening Details
+
+  /// Home's rows: the name the answer is kept under, shown at once at the next start. These rows
+  /// also reload when [libraryChanged] fires, with the old cards on screen until the new ones are in.
+  final String? keep;
   const ItemRow({
     super.key,
     required this.title,
@@ -296,6 +301,7 @@ class ItemRow extends StatefulWidget {
     this.wide = false,
     this.removable = false,
     this.playDirect = false,
+    this.keep,
   });
 
   @override
@@ -303,7 +309,41 @@ class ItemRow extends StatefulWidget {
 }
 
 class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
-  late final Future<List<Item>> _f = widget.loader();
+  late List<Item>? _items = widget.keep == null ? null : api.kept(widget.keep!);
+  int _fails = 0, _seq = 0;
+  Timer? _again;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.keep != null) libraryChanged.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    libraryChanged.removeListener(_load);
+    _again?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    _again?.cancel();
+    final my = ++_seq;
+    try {
+      final r = await widget.loader();
+      if (!mounted || my != _seq) return;
+      _fails = 0;
+      setState(() => _items = r);
+    } catch (_) {
+      if (!mounted || my != _seq) return;
+      if (widget.keep == null || ++_fails > 4) {
+        if (_items == null) setState(() => _items = const []); // give up: hide the row
+      } else {
+        _again = Timer(Duration(seconds: 2 * _fails), _load);
+      }
+    }
+  }
 
   // Stay built when scrolled off screen: otherwise scrolling back up refetches the row and
   // swaps a placeholder for it mid-scroll, which stutters.
@@ -375,39 +415,35 @@ class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return FutureBuilder<List<Item>>(
-      future: _f,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return _skeleton();
-        final items = snap.data;
-        if (items == null || items.isEmpty) return const SizedBox.shrink();
-        final allWide = widget.wide || items.every((i) => i.isWide);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _title(),
-            // no arrow buttons: drag or swipe the row (mouse drag works on desktop)
-            SizedBox(
-              height: _rowHeight(allWide),
-              child: ListView.separated(
-                // vertical room so the 1.03 focus scale and outline aren't clipped
-                padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
-                clipBehavior: Clip.none,
-                scrollDirection: Axis.horizontal,
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) => PosterCard(
-                  item: items[i],
-                  forceWide: widget.wide,
-                  width: posterWidth(context),
-                  onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
-                  playDirect: widget.playDirect,
-                ),
-              ),
+    final items = _items;
+    if (items == null) return _skeleton();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final allWide = widget.wide || items.every((i) => i.isWide);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _title(),
+        // no arrow buttons: drag or swipe the row (mouse drag works on desktop)
+        SizedBox(
+          height: _rowHeight(allWide),
+          child: ListView.separated(
+            // vertical room so the 1.03 focus scale and outline aren't clipped
+            padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
+            clipBehavior: Clip.none,
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => PosterCard(
+              key: ValueKey(items[i].id),
+              item: items[i],
+              forceWide: widget.wide,
+              width: posterWidth(context),
+              onLongPress: widget.removable ? () => _confirmRemove(items[i]) : null,
+              playDirect: widget.playDirect,
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -498,7 +534,7 @@ class UserAvatar extends StatelessWidget {
           child: ClipOval(
             child: api.userId == null
                 ? initial
-                : Image.network(
+                : serverImage(
                     // &v= skips the cached copy after a change
                     '${api.userImageUrl(api.userId!, h: (size * 3).round())}&v=$v',
                     fit: BoxFit.cover,
@@ -571,6 +607,7 @@ Future<void> changeAvatar(BuildContext context) async {
   try {
     if (choice == 'remove') {
       await api.removeUserImage();
+      diskCache.forgetAvatars();
       avatarVersion.value++;
       say('Picture removed');
       return;
@@ -590,6 +627,7 @@ Future<void> changeAvatar(BuildContext context) async {
       return;
     }
     await api.setUserImage(bytes, mime);
+    diskCache.forgetAvatars();
     avatarVersion.value++;
     say('Picture updated');
   } catch (e) {

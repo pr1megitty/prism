@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
@@ -171,7 +172,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   children: [
                     Container(color: kSurface),
                     if (it.hasPrimary)
-                      Image.network(api.imageUrl(it.id, h: 320),
+                      serverImage(api.imageUrl(it.id, h: 320),
                           fit: BoxFit.cover,
                           cacheWidth: 520,
                           errorBuilder: (_, __, ___) => const SizedBox()),

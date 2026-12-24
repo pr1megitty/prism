@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +16,7 @@ import '../subtitles/sub_style.dart';
 /// - [MpvEngine] is mpv (through media_kit). Used on Windows and for files the phone's own
 ///   decoders can't handle.
 /// - [ExoEngine] is Android's ExoPlayer (Media3) drawing onto a real SurfaceView, the same
-///   engine Swiftly, YouTube and Netflix use. It decodes in hardware with no copying, and
+///   engine YouTube and Netflix use. It decodes in hardware with no copying, and
 ///   the system tone-maps HDR to the screen correctly.
 abstract class PlayEngine {
   String get kind; // 'mpv' | 'exo'
@@ -39,12 +40,16 @@ abstract class PlayEngine {
   /// mpv's native handle (for properties), or null when this is not mpv.
   dynamic get mpv;
 
-  /// Loads the file paused at the start.
-  Future<void> open(String url, {Map<String, String> headers = const {}});
+  /// Loads the file paused, at [start] when the engine can ([opensAtStart]), otherwise at 0.
+  /// [bitrate] (bits per second) sizes how much already played video is kept for skipping back.
+  Future<void> open(String url,
+      {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate});
+  bool get opensAtStart;
   Future<void> play();
   Future<void> pause();
   Future<void> playOrPause();
-  Future<void> seek(Duration to);
+  /// [fast] may land up to 2 seconds off when that saves decoding up to the exact frame.
+  Future<void> seek(Duration to, {bool fast = false});
   Future<void> setRate(double rate);
   Future<void> setVolume(double percent);
   Future<void> setAudioTrack(AudioTrack t);
@@ -135,7 +140,10 @@ class MpvEngine implements PlayEngine {
   dynamic get mpv => player.platform;
 
   @override
-  Future<void> open(String url, {Map<String, String> headers = const {}}) =>
+  bool get opensAtStart => false; // phones exist that ignore mpv's start option
+  @override
+  Future<void> open(String url,
+          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) =>
       player.open(Media(url, httpHeaders: headers), play: false);
   @override
   Future<void> play() => player.play();
@@ -144,7 +152,7 @@ class MpvEngine implements PlayEngine {
   @override
   Future<void> playOrPause() => player.playOrPause();
   @override
-  Future<void> seek(Duration to) => player.seek(to);
+  Future<void> seek(Duration to, {bool fast = false}) => player.seek(to);
   @override
   Future<void> setRate(double rate) => player.setRate(rate);
   @override
@@ -260,17 +268,17 @@ List<Cue> parseSubtitles(String raw) {
   return cues;
 }
 
+// the last few, so switching back to a language is instant
+final _cueCache = <String, List<Cue>>{};
+
 Future<List<Cue>> fetchSubtitleCues(String url) async {
-  final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-  try {
-    final req = await c.getUrl(Uri.parse(url));
-    final res = await req.close().timeout(const Duration(seconds: 20));
-    if (res.statusCode >= 300) throw Exception('subtitle download failed (${res.statusCode})');
-    final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
-    return parseSubtitles(body);
-  } finally {
-    c.close();
-  }
+  final hit = _cueCache[url];
+  if (hit != null) return hit;
+  final r = await http.get(Uri.parse(url));
+  if (r.statusCode >= 300) throw Exception('subtitle download failed (${r.statusCode})');
+  final cues = parseSubtitles(utf8.decode(r.bodyBytes, allowMalformed: true));
+  if (_cueCache.length >= 6) _cueCache.remove(_cueCache.keys.first);
+  return _cueCache[url] = cues;
 }
 
 /// The text to show at [t] (after applying [delay]), or '' for none.
@@ -471,7 +479,10 @@ class ExoEngine implements PlayEngine {
   }
 
   @override
-  Future<void> open(String url, {Map<String, String> headers = const {}}) async {
+  bool get opensAtStart => true;
+  @override
+  Future<void> open(String url,
+      {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) async {
     _lastPlaying = _lastBuffering = _lastCompleted = _ready = false;
     _lastDuration = _lastBuffer = _lastPos = Duration.zero;
     _cues = null;
@@ -482,7 +493,12 @@ class ExoEngine implements PlayEngine {
     dropped = 0;
     _cover = null;
     final o = _opening = Completer<void>();
-    await _ch.invokeMethod('open', {'url': url, 'headers': headers});
+    await _ch.invokeMethod('open', {
+      'url': url,
+      'headers': headers,
+      'ms': start.inMilliseconds,
+      'bitrate': bitrate ?? 0,
+    });
     await o.future.timeout(const Duration(seconds: 30));
     await _readAudioSelection();
     note('ExoPlayer ready');
@@ -519,11 +535,11 @@ class ExoEngine implements PlayEngine {
   Future<void> playOrPause() => _lastPlaying ? pause() : play();
 
   @override
-  Future<void> seek(Duration to) async {
+  Future<void> seek(Duration to, {bool fast = false}) async {
     _lastPos = to;
     _position.add(to);
     _refreshCue();
-    await _ch.invokeMethod('seek', {'ms': to.inMilliseconds});
+    await _ch.invokeMethod('seek', {'ms': to.inMilliseconds, 'fast': fast});
   }
 
   @override

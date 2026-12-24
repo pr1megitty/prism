@@ -4,20 +4,9 @@ import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
+import '../widgets/media_widgets.dart' show friendlyError;
 import '../widgets/prime_intro.dart';
 import 'app_shell.dart';
-
-/// Most people sign in to the PR1ME server, so it is offered under the address field.
-const kPrimeServer = 'http://jellyfin.pr1me.lol';
-
-/// The PR1ME server, if it matches what has been typed so far (scheme optional).
-List<String> serverSuggestions(String typed) {
-  String bare(String s) => s.trim().toLowerCase().replaceFirst(RegExp(r'^https?://'), '');
-  final t = typed.trim().toLowerCase();
-  if (t == kPrimeServer) return const [];
-  final matches = t.isEmpty || kPrimeServer.startsWith(t) || bare(kPrimeServer).contains(bare(t));
-  return matches ? const [kPrimeServer] : const [];
-}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -29,7 +18,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _server = TextEditingController(text: api.server);
   final _user = TextEditingController(text: api.userName ?? '');
   final _pass = TextEditingController();
-  final _serverFocus = FocusNode();
   bool _busy = false;
   String? _error;
 
@@ -38,7 +26,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _server.dispose();
     _user.dispose();
     _pass.dispose();
-    _serverFocus.dispose();
     super.dispose();
   }
 
@@ -56,7 +43,7 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const AppShell()));
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -131,77 +118,26 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 22),
                       const Text(
-                        'PR1ME PRIVATE SCREENING',
+                        'PR1ME',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: 4),
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 4),
                       ),
                       const SizedBox(height: 10),
                       const Text(
-                        'Curated movies & series, ready when you are.',
+                        'A player for your own Jellyfin server.',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 15, color: kText2),
-                      ),
-                      const SizedBox(height: 14),
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white.withAlpha(40)),
-                          ),
-                          child: const Text(
-                            'Members only · Please do not share your account',
-                            style: TextStyle(fontSize: 12, color: kText3),
-                          ),
-                        ),
                       ),
                       const SizedBox(height: 26),
                       Text('Sign in to your server', textAlign: TextAlign.center, style: T.titleM),
                       const SizedBox(height: 18),
-                      RawAutocomplete<String>(
-                        textEditingController: _server,
-                        focusNode: _serverFocus,
-                        optionsBuilder: (v) => serverSuggestions(v.text),
-                        onSelected: (_) => FocusScope.of(context).nextFocus(),
-                        fieldViewBuilder: (context, controller, focus, submit) => TextField(
-                          controller: controller,
-                          focusNode: focus,
-                          keyboardType: TextInputType.url,
-                          autocorrect: false,
-                          decoration: _field('Server address',
-                              hint: 'https://jellyfin.example.com', icon: Icons.dns_outlined),
-                        ),
-                        optionsViewBuilder: (context, select, options) => Align(
-                          alignment: Alignment.topLeft,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Material(
-                              color: kSurface2,
-                              elevation: 8,
-                              borderRadius: BorderRadius.circular(14),
-                              clipBehavior: Clip.antiAlias,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 396),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final o in options)
-                                      ListTile(
-                                        leading: ClipRRect(
-                                          borderRadius: BorderRadius.circular(8),
-                                          child: Image.asset('assets/logo.png', width: 32, height: 32),
-                                        ),
-                                        title: const Text('PR1ME server',
-                                            style: TextStyle(fontWeight: FontWeight.w700)),
-                                        subtitle: Text(o, style: const TextStyle(color: kText2)),
-                                        onTap: () => select(o),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      TextField(
+                        controller: _server,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        textInputAction: TextInputAction.next,
+                        decoration: _field('Server address',
+                            hint: 'https://jellyfin.example.com', icon: Icons.dns_outlined),
                       ),
                       const SizedBox(height: 14),
                       TextField(

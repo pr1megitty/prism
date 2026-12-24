@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/jellyfin_api.dart';
+import '../seerr/seerr_client.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
@@ -50,6 +51,7 @@ final _phone = _all.where((d) => d.page != Pages.leaderboard && d.page != Pages.
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
+  final _opened = {Pages.home}; // tabs are built on their first visit, not all at launch
   DateTime? _left; // when the app went to the background
   DateTime? _backAt; // Android: when back was pressed on the main screen
 
@@ -72,6 +74,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     shellGo.addListener(_onGo);
+    seerr.syncServerConfig(); // Search shows Seerr results before the Requests tab was ever opened
   }
 
   @override
@@ -141,11 +144,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // On a phone-width window, History and Leaderboard are not tabs: show Settings instead.
     var index = _index;
     if (!isWide(context) && (index == Pages.history || index == Pages.leaderboard)) index = Pages.settings;
+    _opened.add(index);
     final body = Stack(children: [
       IndexedStack(index: index, children: [
         // Hidden tabs stay alive but their animations pause: a spinner on an unseen tab
         // would otherwise redraw the app every frame and make Home's scrolling stutter.
-        for (var i = 0; i < _pages.length; i++) TickerMode(enabled: i == index, child: _pages[i]),
+        for (var i = 0; i < _pages.length; i++)
+          if (_opened.contains(i))
+            TickerMode(enabled: i == index, child: _pages[i])
+          else
+            const SizedBox.shrink(),
       ]),
       if (index == Pages.home)
         Positioned(
@@ -378,6 +386,7 @@ class _SideNav extends StatelessWidget {
               _library(context, 'Favourites', Icons.favorite_border_rounded, const ListScreen.favorites()),
               FutureBuilder<List<Item>>(
                 future: views,
+                initialData: api.kept('views'),
                 builder: (context, snap) => Column(children: [
                   for (final v in snap.data ?? const <Item>[])
                     _library(context, v.name, _libIcon(v.collectionType), ListScreen(parent: v)),

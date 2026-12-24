@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../disk_cache.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
@@ -250,7 +251,7 @@ class _ListScreenState extends State<ListScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(kRadiusArt),
                   child: e.hasPrimary
-                      ? Image.network(api.imageUrl(e.id, h: 240), fit: BoxFit.cover)
+                      ? serverImage(api.imageUrl(e.id, h: 240), fit: BoxFit.cover)
                       : Container(color: Colors.white10),
                 ),
               ),
