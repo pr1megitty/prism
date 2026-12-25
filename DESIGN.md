@@ -82,6 +82,11 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
   Profile picture let you choose a new picture (JPEG, PNG, WebP or GIF, up to 10 MB) or remove it;
   it is saved on the Jellyfin server (`POST /UserImage`, with `/Users/{id}/Images/Primary` as the
   fallback for older servers).
+- **Watch Team:** a people icon left of the avatar on Home, only when the server has the Watch Team
+  plugin. An accent dot marks an invitation, a new message or a video to join. It opens a page on
+  phones and a 440 dialog from 800 px. The join popup sits at the top on phones and bottom right on
+  wide windows, never over a video. In the player the same icon opens the chat panel. Admins find the
+  settings under Settings > Admin > Watch Team (stored in the plugin, `lib/team/`).
 - Inner pages use a transparent top bar with a 44 px back button.
 
 ## Buttons, dialogs, sheets

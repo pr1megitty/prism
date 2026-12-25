@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/jellyfin_api.dart';
 import '../server_config.dart';
 import '../settings.dart';
+import '../team/watch_team.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
 import '../widgets/media_widgets.dart';
@@ -15,6 +16,7 @@ import 'advanced_playback_screen.dart';
 import 'document_page.dart';
 import 'hero_settings_screen.dart';
 import 'subtitle_settings_screen.dart';
+import 'team_settings_screen.dart';
 import 'theme_editor_screen.dart';
 import '../seerr/seerr_widgets.dart';
 
@@ -109,6 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _signOut() async {
     await api.logout();
+    watchTeam.stop();
     await seerr.disconnect(); // the next person here must not request as this one
     PrimeIntro.seen = false; // play the intro again on the sign-in screen
     if (!mounted) return;
@@ -309,6 +312,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     MaterialPageRoute(
                         builder: (_) => const SubtitleSettingsScreen(adminDefault: true))),
               ),
+              if (watchTeam.installed)
+                ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: const Text('Watch Team'),
+                  subtitle: const Text('Watching together: who can use it, file size, teams'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => const TeamSettingsScreen())),
+                ),
             ]),
           _section('Account', [
             ListTile(
@@ -319,7 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.18.2'),
+              title: Text('PR1ME 0.19.0'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
             ListTile(

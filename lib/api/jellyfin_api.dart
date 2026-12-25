@@ -351,6 +351,14 @@ class Segment {
 /// Custom CSS (Dashboard > General). Every client can read it without logging in.
 final RegExp _seerrMarker = RegExp(r'/\*\s*prism:seerr=(\S+?)\s*\*/');
 
+/// A server plugin answered with an error.
+class PluginError implements Exception {
+  final int status;
+  const PluginError(this.status);
+  @override
+  String toString() => 'The server replied $status';
+}
+
 class JellyfinApi {
   String server = '';
   String? token, userId, userName;
@@ -482,6 +490,24 @@ class JellyfinApi {
       await http.post(Uri.parse('$server$path'), headers: _h, body: jsonEncode(body));
     } catch (_) {}
   }
+
+  /// A call to a server plugin. Returns its JSON, or null when it answers with nothing.
+  Future<dynamic> plugin(String method, String path, [Object? body]) async {
+    final url = Uri.parse('$server$path');
+    final data = body == null ? null : jsonEncode(body);
+    final r = switch (method) {
+      'POST' => await http.post(url, headers: _h, body: data),
+      'DELETE' => await http.delete(url, headers: _h),
+      _ => await http.get(url, headers: _h),
+    };
+    if (r.statusCode >= 300) throw PluginError(r.statusCode);
+    return r.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+  }
+
+  /// Jellyfin's live connection. The sign-in goes in a header, so it never shows in a link.
+  Future<WebSocket> openSocket() => WebSocket.connect(
+      '${server.replaceFirst(RegExp('^http'), 'ws')}/socket?deviceId=$deviceId',
+      headers: {'Authorization': _authValue});
 
   List<Item> _items(dynamic j) =>
       ((j is Map ? j['Items'] : j) as List).map((e) => Item.fromJson(e)).toList();

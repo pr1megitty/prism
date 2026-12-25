@@ -15,6 +15,7 @@ import 'net.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'settings.dart';
+import 'team/team_widgets.dart';
 import 'theme.dart';
 import 'theme_sync.dart';
 
@@ -95,6 +96,7 @@ class _PrismAppState extends State<PrismApp> {
       valueListenable: paletteVersion,
       builder: (context, version, _) => MaterialApp(
           title: 'PR1ME',
+          navigatorKey: appNavigator,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
           scrollBehavior: PrismScrollBehavior(),
@@ -102,7 +104,7 @@ class _PrismAppState extends State<PrismApp> {
             valueListenable: settings.textScaleN,
             builder: (context, scale, _) => MediaQuery(
               data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(MediaQuery.sizeOf(context).shortestSide < 600 ? scale * 0.92 : scale)),
-              child: child ?? const SizedBox.shrink(),
+              child: TeamPopup(child: child ?? const SizedBox.shrink()),
             ),
           ),
           home: api.isLoggedIn ? const AppShell() : const LoginScreen(),

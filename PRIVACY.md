@@ -1,6 +1,6 @@
 # PR1ME privacy policy
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 PR1ME is a player for a Jellyfin server that you choose. The makers of PR1ME run no service behind the app and receive no data from it. There are no ads, no analytics and no trackers.
 
@@ -15,6 +15,7 @@ PR1ME is a player for a Jellyfin server that you choose. The makers of PR1ME run
 - Your Jellyfin server gets your user name and password when you sign in. After that it gets the requests needed to browse and play: what you search, what you play, how far you watched, your favourites and a profile picture if you set one. Its owner decides what is stored and for how long.
 - If the owner of your server has set up Seerr for requests, PR1ME signs in there with the same user name and password, and sends the titles you search for or request. A sign-in cookie is kept on your device.
 - On pages that use Seerr, posters load from TMDB (image.tmdb.org), which sees your internet address like any website you visit.
+- If your server has the Watch Team plugin and you join or run a team, its members see your name, your picture, what you watch with them, when you pause, and what you write in the chat. This goes through your server only.
 - If you cast to a TV, that TV gets a link to the video on your server. The link contains your sign-in token.
 
 ## Security

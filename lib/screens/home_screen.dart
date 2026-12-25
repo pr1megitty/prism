@@ -99,7 +99,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(gutter(context), MediaQuery.paddingOf(context).top + 10, 64, 6),
+      padding: EdgeInsets.fromLTRB(gutter(context), MediaQuery.paddingOf(context).top + 10, 110, 6),
       child: SizedBox(
         height: 44,
         child: isWide(context)

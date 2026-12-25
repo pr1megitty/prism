@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
+import '../team/team_widgets.dart';
+import '../team/watch_team.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
@@ -74,6 +76,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     shellGo.addListener(_onGo);
+    watchTeam.start();
+    libraryChanged.addListener(_lookForTeams);
     seerr.syncServerConfig(); // Search shows Seerr results before the Requests tab was ever opened
   }
 
@@ -81,7 +85,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     shellGo.removeListener(_onGo);
+    libraryChanged.removeListener(_lookForTeams);
     super.dispose();
+  }
+
+  /// The plugin may be new on the server, or the first try failed: ask when Home reloads.
+  void _lookForTeams() {
+    if (!watchTeam.available) watchTeam.refresh();
   }
 
   void _onGo() {
@@ -159,7 +169,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         Positioned(
           top: MediaQuery.paddingOf(context).top + 10,
           right: gutter(context) - 6,
-          child: UserAvatar(onTap: () => _select(Pages.settings)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const TeamButton(),
+            UserAvatar(onTap: () => _select(Pages.settings)),
+          ]),
         ),
     ]);
 

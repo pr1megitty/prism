@@ -23,6 +23,8 @@ import '../cast/cast_panel.dart';
 import '../cast/cast_service.dart';
 import '../server_config.dart';
 import '../settings.dart';
+import '../team/team_widgets.dart';
+import '../team/watch_team.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 
@@ -36,7 +38,10 @@ class _TrackPlan {
 class PlayerScreen extends StatefulWidget {
   final Item item;
   final Duration start;
-  const PlayerScreen({super.key, required this.item, this.start = Duration.zero});
+
+  /// The team whose owner this player follows, or null when it is in charge itself.
+  final String? team;
+  const PlayerScreen({super.key, required this.item, this.start = Duration.zero, this.team});
 
   /// Tests play through this instead of a real video engine.
   @visibleForTesting
@@ -154,6 +159,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       deviceControls.volume().then((v) => _vol = v);
       deviceControls.brightness().then((v) => _bri = v);
     }
+    // after this frame: the popup above the pages listens to these too
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      watchTeam.players.value++;
+      if (_member) watchTeam.watch(widget.team);
+    });
+    watchTeam.addListener(_onTeam);
+    _commands = watchTeam.commands.listen((play) {
+      if (!_member && play != playing) _togglePlay();
+    });
+    _teamT = _member
+        ? Timer.periodic(const Duration(milliseconds: 500), (_) => _follow())
+        : Timer.periodic(const Duration(seconds: 10), (_) => _share());
+    _heard = _shownTeam?.chat.lastOrNull?.id ?? 0;
     _open(widget.start);
   }
 
@@ -177,9 +195,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         setState(() => playing = v);
         api.reportProgress(_item.id, _ticks, !v);
         _scheduleHide();
+        _share();
       }),
       e.buffering.listen((v) {
         setState(() => buffering = v);
+        _share();
         _scheduleHide(); // a seek that buffers cancelled the countdown: start it again
       }),
       e.tracks.listen((v) => setState(() => tracks = v)),
@@ -293,11 +313,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       api.reportProgress(_item.id, _ticks, true);
+      _away = true; // following a team must not start it again behind the lock screen
       if (playing) _eng?.pause();
       if (Platform.isIOS) deviceControls.resetBrightness(); // system-wide there, unlike Android
-    } else if (state == AppLifecycleState.resumed && Platform.isIOS) {
-      deviceControls.brightness().then((v) => _bri = v);
-      _afterLock();
+    } else if (state == AppLifecycleState.resumed) {
+      _away = false;
+      if (Platform.isIOS) {
+        deviceControls.brightness().then((v) => _bri = v);
+        _afterLock();
+      }
     }
   }
 
@@ -329,6 +353,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _hudT?.cancel();
     _diagT?.cancel();
     _freezeT?.cancel();
+    _teamT?.cancel();
+    _lineT?.cancel();
+    _commands?.cancel();
+    watchTeam.removeListener(_onTeam);
+    final shared = _sharedTo ?? (_sharing == null ? null : watchTeam.sharingTo?.id);
+    if (shared != null) {
+      _sharedTo = null;
+      // after a report still on its way, or that one would start the share again
+      (_sharing ?? Future<void>.value()).whenComplete(() => watchTeam.stopSharing(shared));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      watchTeam.players.value--;
+      if (_member) watchTeam.watch(null);
+    });
+    _keys.dispose();
     _cast.dispose();
     WidgetsBinding.instance.removeObserver(this);
     deviceControls.resetBrightness();
@@ -344,6 +383,180 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
+  // ------------------------------------------------------------------ watching together
+
+  /// This player follows a team's owner: same video, same place, same pauses.
+  bool get _member => widget.team != null;
+
+  /// The team this video is watched with: the one joined, or the own one while sharing to it.
+  Team? get _shownTeam => _member ? watchTeam.team(widget.team!) : watchTeam.sharingTo;
+
+  Timer? _teamT, _lineT;
+  StreamSubscription<bool>? _commands;
+  bool _away = false;
+  int _heard = 0; // the last chat line seen here
+  final ValueNotifier<TeamLine?> _lineN = ValueNotifier(null); // a new message, for a few seconds
+  String? _openId; // the item the engine really has open
+
+  void _onTeam() {
+    if (!mounted) return;
+    final t = _shownTeam;
+    final last = t?.chat.lastOrNull;
+    if (last != null && last.id != _heard) {
+      if (last.id > _heard && last.user?.id != watchTeam.me && _panel != 'team') {
+        _lineN.value = last;
+        _lineT?.cancel();
+        _lineT = Timer(const Duration(seconds: 5), () => _lineN.value = null);
+      }
+      _heard = last.id;
+    }
+    if (_member) {
+      if (t == null) {
+        _leaveTeam(watchTeam.available ? 'You are no longer in this team.' : 'Watch Team was switched off.');
+        return;
+      }
+      final s = t.stream;
+      if (s != null && !s.canJoin) {
+        _leaveTeam('${t.owner.name} switched to something you can’t play here.');
+        return;
+      }
+      _follow();
+    } else if (t?.id != _sharedTo) {
+      _share(); // sharing was switched on or off, or the first member joined the team
+    }
+    setState(() {});
+  }
+
+  bool _leaving = false;
+  void _leaveTeam(String why) {
+    if (_leaving) return;
+    _leaving = true;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(why)));
+    _leave();
+  }
+
+  // Member: stay with the owner. Small gaps are closed by speed, big ones by a jump.
+  DateTime _posAt = DateTime.now(); // when [pos] was true
+  DateTime _jumped = DateTime.fromMillisecondsSinceEpoch(0);
+  (double, DateTime)? _ownerAt; // where the owner was at the last look
+  DateTime? _alone; // since when the owner plays nothing
+  double _teamRate = 1; // the speed the engine was last given
+  bool _switching = false;
+
+  void _follow() {
+    if (!mounted || _away || _leaving) return;
+    final s = watchTeam.team(widget.team!)?.stream;
+    final e = _eng;
+    if (s == null) {
+      // between two episodes there is a short gap, so wait before giving up
+      _alone ??= DateTime.now();
+      if (playing) e?.pause();
+      if (DateTime.now().difference(_alone!) > const Duration(seconds: 60)) {
+        _leaveTeam('The team owner stopped watching.');
+      }
+      return;
+    }
+    _alone = null;
+    if (s.itemId != _item.id) {
+      _followTo(s);
+      return;
+    }
+    if (e == null || _openId != _item.id || buffering) return;
+    if (s.playing != playing) s.playing ? e.play() : e.pause();
+    final now = DateTime.now();
+    final there = watchTeam.livePosition(s), seen = _ownerAt;
+    _ownerAt = (there, now);
+    // the owner skipped: go there now, however recent the last jump was
+    if (seen != null) {
+      final due = seen.$1 + (s.playing ? now.difference(seen.$2).inMilliseconds / 1000 * s.rate : 0);
+      if ((there - due).abs() > 1.5) _jumped = DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    final here = pos.inMilliseconds / 1000 +
+        (playing ? now.difference(_posAt).inMilliseconds / 1000 * _teamRate : 0);
+    final off = there - here, gap = off.abs();
+    // Right after a jump a leftover gap is closed by speed: on a slow connection every jump lands
+    // late again, and jumping once more would never end.
+    final since = now.difference(_jumped).inSeconds;
+    if (s.playing ? (gap > 4 && since >= 4) || (gap > 1.5 && since >= 20) : gap > 0.3 && since >= 2) {
+      _jumped = now;
+      _seekTo(Duration(milliseconds: (there * 1000).round()));
+      return;
+    }
+    // once closing a gap, go on until it is really closed
+    final closing = (_teamRate - s.rate).abs() > 0.001;
+    final want = !s.playing || gap < (closing ? 0.06 : 0.25)
+        ? s.rate
+        : s.rate * (1 + (off > 0 ? 1 : -1) * (gap > 1 ? 0.1 : 0.05));
+    if ((want - _teamRate).abs() > 0.001) {
+      _teamRate = want;
+      e.setRate(want);
+    }
+  }
+
+  Future<void> _followTo(TeamStream s) async {
+    if (_switching) return;
+    _switching = true;
+    try {
+      final it = await api.item(s.itemId!).timeout(const Duration(seconds: 15));
+      final now = watchTeam.team(widget.team!)?.stream;
+      if (!mounted || now?.itemId != s.itemId) return;
+      await _switchTo(it, at: Duration(milliseconds: (watchTeam.livePosition(now!) * 1000).round()));
+    } catch (_) {
+      await Future.delayed(const Duration(seconds: 2)); // then _follow tries again
+    } finally {
+      _switching = false;
+    }
+  }
+
+  // Owner: tell the team what plays here and where.
+  String? _sharedTo; // the team that knows about this video
+  String? _refused; // the video the server did not take, so it is said only once
+  Future<void>? _sharing;
+  bool _shareAgain = false;
+  String _shareId = '';
+
+  void _share() {
+    if (_member || !mounted) return;
+    if (_sharing != null) {
+      _shareAgain = true;
+      return;
+    }
+    final t = watchTeam.sharingTo;
+    if (t == null) {
+      _sharedTo = null; // the server stopped it already
+      return;
+    }
+    if (_openId != _item.id || _refused == _shareId) return;
+    final version = _source?.id;
+    _sharing = watchTeam
+        .report(
+          t.id,
+          session: _shareId,
+          itemId: version != null && RegExp(r'^[0-9a-f]{32}$').hasMatch(version) ? version : _item.id,
+          position: pos.inMilliseconds / 1000,
+          playing: playing && !buffering,
+          rate: _boost ? 2.0 : _rate,
+        )
+        .then<void>((_) {
+      _sharedTo = t.id;
+    }, onError: (Object e) {
+      final why = switch (e) {
+        PluginError(status: 413) => 'Too large to share. The limit is ${fmtMbps(watchTeam.maxMbps)}',
+        PluginError(status: 409) => 'You already share from another device',
+        _ => null, // offline or just switched off: the next report tries again
+      };
+      if (why == null || !mounted) return;
+      _refused = _shareId;
+      _showToast(why);
+    }).whenComplete(() {
+      _sharing = null;
+      if (_shareAgain) {
+        _shareAgain = false;
+        _share();
+      }
+    });
+  }
+
   /// Where a seek is heading, for a moment after it. Until the player gets there it still reports
   /// the old place, which would throw the bar back and make a second +10 count from there.
   Duration? _seekTarget;
@@ -354,11 +567,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _userSeeked = true;
     _quiet(5);
     _seekTarget = pos = t;
+    _posAt = DateTime.now();
     _seekT?.cancel();
     _seekT = Timer(const Duration(milliseconds: 1500), () => _seekTarget = null);
     _syncNotifiers();
     _segN.value = _segmentAt(t);
     _eng?.seek(t, fast: fast);
+    _share();
   }
 
   /// Time moved. Only tell the interface when it can actually show it.
@@ -366,6 +581,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final to = _seekTarget;
     if (to != null && (v - to).abs() > const Duration(seconds: 4)) return;
     pos = v;
+    _posAt = DateTime.now();
     final seg = _segmentAt(v);
     if (seg != _segN.value) _segN.value = seg;
     if ((showControls || showDiag) && (v - _lastPush).abs() >= const Duration(milliseconds: 250)) {
@@ -397,6 +613,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final s = f.sources;
     if (s.isEmpty) return null;
     if (s.length == 1) return s.first;
+    // the same cut as the team's owner, or the times would not match
+    if (_member) return s.where((x) => x.id == f.id).firstOrNull ?? s.first;
     if (_chosenSourceId != null) {
       for (final x in s) {
         if (x.id == _chosenSourceId) return x;
@@ -425,6 +643,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _open(Duration start) async {
     _openStart = start;
+    _openId = null;
+    _shareId = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${math.Random().nextInt(1 << 32).toRadixString(36)}';
     final it = _item;
     _note('opening ${it.name}');
 
@@ -498,7 +718,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       return;
     }
-    if (_rate != 1.0) e.setRate(_rate);
+    if (_rate != 1.0 || _member) e.setRate(_teamRate = _rate);
+    if (pos < start) pos = start; // the engine has not said so yet, but a team must not hear 0:00
+    _posAt = DateTime.now();
+    _openId = it.id;
+    _share();
     if (start > const Duration(seconds: 10)) _resumeGuard(start);
     api.reportStart(it.id, start.inMicroseconds * 10);
     Future.delayed(const Duration(seconds: 3), _probe);
@@ -534,7 +758,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _switchTo(Item it) async {
+  Future<void> _switchTo(Item it, {Duration? at}) async {
     api.reportStop(_item.id, _ticks);
     _seekTarget = null; // it belongs to the old video
     setState(() {
@@ -553,7 +777,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _bufN.value = Duration.zero;
     });
     final r = it.resumePosition;
-    await _open(r > const Duration(seconds: 10) ? r : Duration.zero);
+    await _open(at ?? (r > const Duration(seconds: 10) ? r : Duration.zero));
   }
 
   Future<void> _switchSource(String id) async {
@@ -594,6 +818,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Item? _nextEpisode() => episodeAfter(_episodes ?? const [], _item.id);
 
   void _onCompleted() {
+    if (_member) return; // the owner decides what comes next
     final n = _nextEpisode();
     if (n != null) {
       _showToast('Next: ${n.name}');
@@ -1163,6 +1388,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final e = _eng;
     if (e == null) return;
     final want = !playing;
+    if (_member) {
+      final t = watchTeam.team(widget.team!);
+      if (t?.stream == null) return;
+      watchTeam.control(t!, want).catchError((_) {
+        if (mounted) _showToast('Could not reach ${t.owner.name}');
+        watchTeam.refresh();
+      });
+    }
     setState(() => playing = want);
     want ? e.play() : e.pause();
     _scheduleHide();
@@ -1194,6 +1427,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _toggleControls() {
     if (_panel != null) {
       setState(() => _panel = null);
+      _keys.requestFocus();
       _scheduleHide();
       return;
     }
@@ -1203,8 +1437,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (showControls) _scheduleHide();
   }
 
+  final _keys = FocusNode(); // the player's own shortcuts
+
   void _togglePanel(String p) {
     if (!showControls) _syncNotifiers();
+    if (_panel == 'team') _keys.requestFocus();
     setState(() {
       _panel = _panel == p ? null : p;
       showControls = true;
@@ -1213,6 +1450,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _seekBy(int seconds) {
+    if (_member) return; // only the owner moves the video
     var t = pos + Duration(seconds: seconds);
     if (t < Duration.zero) t = Duration.zero;
     if (dur > Duration.zero && t > dur) t = dur;
@@ -1222,14 +1460,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _setBoost(bool on) {
-    if (_boost == on) return;
+    if (_boost == on || _member) return;
     _eng?.setRate(on ? 2.0 : _rate);
     setState(() => _boost = on);
+    _share();
   }
 
   void _setRate(double r) {
     setState(() => _rate = r);
     _eng?.setRate(r);
+    _share();
   }
 
   void _setFill(bool f) {
@@ -1381,6 +1621,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   String get _title => _item.type == 'Episode' ? (_item.seriesName ?? _item.name) : _item.name;
 
   String get _subline {
+    final t = _member ? _shownTeam : null;
+    if (t != null) return 'Watching: ${teamNames(t.watching)}';
     final f = _full ?? _item;
     if (_item.type == 'Episode') {
       return [
@@ -1460,7 +1702,24 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_seriesId != null && (_episodes == null || _episodes!.length > 1))
+                if (_shownTeam != null)
+                  ListenableBuilder(
+                    listenable: watchTeam,
+                    builder: (_, __) {
+                      final t = _shownTeam;
+                      return _pillBtn(
+                          Badge(
+                            isLabelVisible: t != null && _panel != 'team' && watchTeam.unread(t) > 0,
+                            backgroundColor: kAccent,
+                            smallSize: 8,
+                            child: const Icon(Icons.groups_outlined),
+                          ),
+                          'Team chat',
+                          () => _togglePanel('team'),
+                          active: _panel == 'team');
+                    },
+                  ),
+                if (!_member && _seriesId != null && (_episodes == null || _episodes!.length > 1))
                   _pillBtn(const _StackIcon(), 'Episodes', () {
                     _togglePanel('episodes');
                     if (_panel == 'episodes') _loadEpisodes();
@@ -1469,11 +1728,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 _pillBtn(const Icon(Icons.subtitles_outlined), 'Subtitles and audio',
                     () => _togglePanel('tracks'),
                     active: _panel == 'tracks'),
-                _pillBtn(const Icon(Icons.tune), 'Playback', () => _togglePanel('settings'),
-                    active: _panel == 'settings'),
-                _pillBtn(const Icon(Icons.desktop_windows_outlined),
-                    'Cast to a TV or device', () => _togglePanel('cast'),
-                    active: _panel == 'cast' || _cast.active),
+                if (!_member) ...[
+                  _pillBtn(const Icon(Icons.tune), 'Playback', () => _togglePanel('settings'),
+                      active: _panel == 'settings'),
+                  _pillBtn(const Icon(Icons.desktop_windows_outlined),
+                      'Cast to a TV or device', () => _togglePanel('cast'),
+                      active: _panel == 'cast' || _cast.active),
+                ],
                 if (_desktop)
                   _pillBtn(Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
                       'Fullscreen (F)', () => _setFullscreen(!_fullscreen)),
@@ -1503,11 +1764,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        IconButton(
-            iconSize: c ? 32 : 38,
-            icon: const Icon(Icons.replay_10),
-            onPressed: () => _seekBy(-10)),
-        SizedBox(width: c ? 18 : 26),
+        if (!_member) ...[
+          IconButton(
+              iconSize: c ? 32 : 38,
+              icon: const Icon(Icons.replay_10),
+              onPressed: () => _seekBy(-10)),
+          SizedBox(width: c ? 18 : 26),
+        ],
         IconButton.filled(
           iconSize: c ? 36 : 40,
           style: IconButton.styleFrom(
@@ -1515,15 +1778,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             foregroundColor: const Color(0xFF0B0B0F),
             minimumSize: Size.square(c ? 60 : 68),
           ),
-          tooltip: playing ? 'Pause' : 'Play',
+          tooltip: '${playing ? 'Pause' : 'Play'}${_member ? ' for everyone' : ''}',
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
           onPressed: _togglePlay,
         ),
-        SizedBox(width: c ? 18 : 26),
-        IconButton(
-            iconSize: c ? 32 : 38,
-            icon: const Icon(Icons.forward_10),
-            onPressed: () => _seekBy(10)),
+        if (!_member) ...[
+          SizedBox(width: c ? 18 : 26),
+          IconButton(
+              iconSize: c ? 32 : 38,
+              icon: const Icon(Icons.forward_10),
+              onPressed: () => _seekBy(10)),
+        ],
       ],
     );
   }
@@ -1584,18 +1849,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             children: [
               TimeLabel(fmt(p), minWidth: timeW, style: timeStyle),
               Expanded(
-                child: SeekBar(
-                  position: p,
-                  duration: d,
-                  buffered: _bufN.value,
-                  itemId: _item.id,
-                  trick: _full?.trickplay,
-                  chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
-                  chapters: _full?.chapters ?? const <Chapter>[],
-                  onSeek: (t) {
-                    _seekTo(t, fast: true);
-                    _scheduleHide();
-                  },
+                child: IgnorePointer(
+                  ignoring: _member, // only the owner moves the video
+                  child: SeekBar(
+                    position: p,
+                    duration: d,
+                    buffered: _bufN.value,
+                    itemId: _item.id,
+                    trick: _full?.trickplay,
+                    chapterStarts: [for (final c in _full?.chapters ?? const <Chapter>[]) c.start],
+                    chapters: _full?.chapters ?? const <Chapter>[],
+                    onSeek: (t) {
+                      _seekTo(t, fast: true);
+                      _scheduleHide();
+                    },
+                  ),
                 ),
               ),
               TimeLabel('-${fmt(rem)}', minWidth: timeW, style: timeStyle, end: true),
@@ -1608,6 +1876,29 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Widget? _panelWidget() {
     switch (_panel) {
+      case 'team':
+        final t = _shownTeam;
+        if (t == null) return null;
+        return PanelShell(
+          key: const ValueKey('team'),
+          width: 360,
+          child: Column(children: [
+            // the keyboard leaves a phone little room: then only the messages
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(t.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  Text(t.watching.length > 1 ? 'Watching: ${teamNames(t.watching)}' : 'Nobody has joined yet',
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: T.caption),
+                ]),
+              ),
+            Expanded(child: TeamChat(teamId: t.id, dense: true)),
+          ]),
+        );
       case 'cast':
         return CastPanel(
           key: const ValueKey('cast'),
@@ -1683,7 +1974,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           color: kSurface3.withValues(alpha: 0.94),
           borderRadius: BorderRadius.circular(kRadiusControl),
         ),
-        child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        child: Text(text,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       );
 
   Widget _diagBox() {
@@ -1728,6 +2022,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final panel = _panelWidget();
     final compact = _compact;
     final panelTop = compact ? 54.0 : 84.0; // just under the top bar
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final waiting = _member && _shownTeam != null && _shownTeam!.stream == null;
 
     return PopScope(
       canPop: false,
@@ -1737,9 +2033,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       child: Scaffold(
         // ExoPlayer's picture is a native surface under the Flutter UI: leave it see-through
         backgroundColor: _eng?.kind == 'exo' ? Colors.transparent : Colors.black,
+        resizeToAvoidBottomInset: false, // the picture stays; the chat makes room itself
         body: Focus(
+          focusNode: _keys,
           autofocus: true,
           onKeyEvent: (node, event) {
+            // someone typing in the chat: a space is a space
+            if (_panel == 'team' && !node.hasPrimaryFocus && event.logicalKey != LogicalKeyboardKey.escape) {
+              return KeyEventResult.ignored;
+            }
             if (event is KeyDownEvent) {
               if (event.logicalKey == LogicalKeyboardKey.space) {
                 _togglePlay();
@@ -1769,6 +2071,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               if (event.logicalKey == LogicalKeyboardKey.escape) {
                 if (_panel != null) {
                   setState(() => _panel = null);
+                  _keys.requestFocus();
                   return KeyEventResult.handled;
                 }
                 if (_fullscreen) {
@@ -1843,7 +2146,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               lift: showControls ? (compact ? 52 : 76) : 0,
                             ),
                     ),
-                    if (buffering)
+                    if (waiting)
+                      Center(
+                        child: IgnorePointer(child: _pill('Waiting for ${_shownTeam!.owner.name}…')),
+                      )
+                    else if (buffering)
                       const Center(
                         child: CircularProgressIndicator(),
                       ),
@@ -1869,7 +2176,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   child: ValueListenableBuilder<Segment?>(
                     valueListenable: _segN,
                     builder: (context, seg, _) {
-                      if (seg == null || _cast.active) return const SizedBox.shrink();
+                      if (seg == null || _cast.active || _member) return const SizedBox.shrink();
                       final next = seg.type == 'Outro' ? _nextEpisode() : null;
                       if (next != null) {
                         if (_upNextHidden == '${_item.id}@${seg.start}') return const SizedBox.shrink();
@@ -1886,6 +2193,23 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         ),
                       );
                     },
+                  ),
+                ),
+              ),
+              Positioned(
+                left: compact ? 16 : 28,
+                bottom: showControls ? (compact ? 64 : 92) : (compact ? 16 : 28),
+                child: IgnorePointer(
+                  child: SafeArea(
+                    child: ValueListenableBuilder<TeamLine?>(
+                      valueListenable: _lineN,
+                      builder: (_, l, __) => l == null
+                          ? const SizedBox.shrink()
+                          : ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: math.min(360, width * 0.5)),
+                              child: _pill('${l.user?.name ?? 'Someone'}${l.system ? '' : ':'} ${l.text}'),
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -1924,7 +2248,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                           alignment: Alignment.topRight,
                           child: SafeArea(
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(8, panelTop, compact ? 8 : 20, compact ? 8 : 16),
+                              padding: EdgeInsets.fromLTRB(8, keyboard > 0 ? 8 : panelTop, compact ? 8 : 20,
+                                  (compact ? 8 : 16) + keyboard),
                               child: GestureDetector(
                                 // a touch between the panel's rows must not fall through to the video
                                 behavior: HitTestBehavior.opaque,
