@@ -110,8 +110,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _signOut() async {
+    watchTeam.stop(); // while the sign-in still counts: it leaves the voice chat
     await api.logout();
-    watchTeam.stop();
     await seerr.disconnect(); // the next person here must not request as this one
     PrimeIntro.seen = false; // play the intro again on the sign-in screen
     if (!mounted) return;
@@ -331,7 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.19.0'),
+              title: Text('PR1ME 0.19.1'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
             ListTile(

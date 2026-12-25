@@ -12,6 +12,12 @@ Source code: https://github.com/pr1megitty/prism
 - AndroidX Media3 (ExoPlayer): Apache-2.0. https://github.com/androidx/media
 - Jellyfin FFmpeg decoder for Media3: GPL-3.0. https://github.com/jellyfin/jellyfin-androidx-media
 
+## Voice chat
+
+- WebRTC: BSD-3-Clause. https://webrtc.org
+- flutter_webrtc: MIT. https://github.com/flutter-webrtc/flutter-webrtc
+- AudioSwitch (Android): Apache-2.0. https://github.com/twilio/audioswitch
+
 ## App
 
 - Flutter and Dart: BSD-3-Clause. https://flutter.dev

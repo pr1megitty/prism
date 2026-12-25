@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
@@ -47,11 +49,12 @@ class TeamButton extends StatelessWidget {
         builder: (context, _) {
           if (!watchTeam.available) return const SizedBox.shrink();
           return IconButton(
-            tooltip: watchTeam.news ? 'Watch Team, something new' : 'Watch Team',
+            tooltip: 'Watch Team${watchTeam.voice != null ? ', you are in voice chat' : ''}'
+                '${watchTeam.news ? ', something new' : ''}',
             style: IconButton.styleFrom(
                 minimumSize: const Size.square(44),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap, // the avatar's height
-                foregroundColor: kText1),
+                foregroundColor: watchTeam.voice != null ? kAccentText : kText1),
             onPressed: () => openTeams(context),
             icon: Badge(
               isLabelVisible: watchTeam.news,
@@ -105,6 +108,85 @@ class TeamFace extends StatelessWidget {
     );
   }
 }
+
+Future<void> toggleVoice(BuildContext context, String team) async {
+  final v = watchTeam.voice;
+  if (v != null && v.team == team) {
+    v.toggleMute();
+    return;
+  }
+  try {
+    await watchTeam.joinVoice(team);
+  } catch (e) {
+    if (context.mounted) _say(context, WatchTeam.voiceProblem(e));
+  }
+}
+
+/// Who is in the voice chat, and the buttons to join, mute and leave.
+class VoiceBar extends StatelessWidget {
+  final Team team;
+  const VoiceBar(this.team, {super.key});
+
+  Widget _chip(TeamVoiceMember m, bool talks) => Container(
+        padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: talks ? kAccentText : Colors.transparent, width: 1.5),
+        ),
+        child: Semantics(
+          label: '${m.user.name}, ${m.muted ? 'muted' : (talks ? 'talking' : 'in voice chat')}',
+          excludeSemantics: true,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            TeamFace(m.user, size: 24),
+            const SizedBox(width: 6),
+            Text(m.user.id == watchTeam.me ? 'You' : m.user.name, style: T.caption.copyWith(color: kText1)),
+            const SizedBox(width: 4),
+            Icon(m.muted ? Icons.mic_off_rounded : Icons.mic_rounded, size: 14, color: m.muted ? kText3 : kText2),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!watchTeam.voiceAllowed) return const SizedBox.shrink();
+    final v = watchTeam.voice?.team == team.id ? watchTeam.voice : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (team.voice.isNotEmpty) ...[
+        ValueListenableBuilder<Set<String>>(
+          valueListenable: v?.talking ?? _nobody,
+          builder: (_, talking, __) => Wrap(
+              spacing: 6, runSpacing: 6, children: [for (final m in team.voice) _chip(m, talking.contains(m.id))]),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (v == null)
+        FilledButton.tonalIcon(
+          onPressed: () => toggleVoice(context, team.id),
+          icon: const Icon(Icons.mic_none_rounded),
+          label: const Text('Join voice'),
+        )
+      else
+        Row(children: [
+          Expanded(
+            child: FilledButton.tonalIcon(
+              onPressed: v.id == null ? null : v.toggleMute,
+              icon: Icon(v.muted ? Icons.mic_off_rounded : Icons.mic_rounded),
+              label: Text(v.id == null ? 'Connecting…' : (v.muted ? 'Unmute' : 'Mute')),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: kDanger),
+            onPressed: watchTeam.leaveVoice,
+            child: const Text('Leave voice'),
+          ),
+        ]),
+    ]);
+  }
+}
+
+final _nobody = ValueNotifier<Set<String>>(const {});
 
 String teamNames(Iterable<TeamPerson> l) =>
     l.map((p) => p.id == watchTeam.me ? 'You' : p.name).join(', ');
@@ -236,6 +318,10 @@ class _TeamScreenState extends State<TeamScreen> {
         ),
       );
 
+  Widget _voice(Team t) => watchTeam.voiceAllowed
+      ? Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: VoiceBar(t))
+      : const SizedBox.shrink();
+
   Widget _live(Team t) {
     final s = t.stream;
     if (s == null) return const SizedBox.shrink();
@@ -315,6 +401,7 @@ class _TeamScreenState extends State<TeamScreen> {
           _card([
             _head(t),
             _live(t),
+            _voice(t),
             Align(
               alignment: Alignment.centerLeft,
               child: Padding(
@@ -361,6 +448,7 @@ class _TeamScreenState extends State<TeamScreen> {
   Widget _own(Team t) => _card([
         _head(t),
         _live(t),
+        _voice(t),
         if (watchTeam.canHost)
           SwitchListTile(
             title: const Text('Share what I watch'),
@@ -551,6 +639,21 @@ class TeamPopup extends StatefulWidget {
 
 class _TeamPopupState extends State<TeamPopup> {
   final _dismissed = <String>{};
+  late final StreamSubscription<String> _notes = watchTeam.notes.listen((s) {
+    if (mounted) _say(context, s);
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _notes; // start listening
+  }
+
+  @override
+  void dispose() {
+    _notes.cancel();
+    super.dispose();
+  }
 
   void _no(String key) => setState(() => _dismissed.add(key));
 

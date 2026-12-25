@@ -159,9 +159,13 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
                   subtitle: const Text('The most each viewer downloads when a team is run from a browser'),
                   trailing: _limit('MaxMbps', const [2, 4, 6, 8, 10, 15, 20]),
                 ),
+              ]),
+              _section('Voice', [
                 SwitchListTile(
                   title: const Text('Voice chat'),
-                  subtitle: const Text('Only in browsers. Its connection servers are set in Jellyfin’s dashboard'),
+                  subtitle: const Text(
+                      'In PR1ME and browsers. Members’ devices can see each other’s internet address. '
+                      'The connection servers are set in Jellyfin’s dashboard'),
                   value: c['VoiceEnabled'] == true,
                   onChanged: _saving ? null : (v) => _save((c) => c['VoiceEnabled'] = v),
                 ),

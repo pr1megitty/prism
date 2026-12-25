@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../api/jellyfin_api.dart';
+import 'voice.dart';
 
 /// Someone in a team.
 class TeamPerson {
@@ -28,6 +29,14 @@ class TeamLine {
         user = TeamPerson.of(j['user']),
         text = '${j['text']}',
         system = j['system'] == true;
+}
+
+/// Someone in the team's voice chat. [id] is their place in it, not their account.
+class TeamVoiceMember {
+  final String id;
+  final TeamPerson user;
+  final bool muted;
+  const TeamVoiceMember(this.id, this.user, this.muted);
 }
 
 /// What the team's owner plays now, and where they were at [at] (server time, ms).
@@ -61,6 +70,7 @@ class Team {
   final TeamPerson owner;
   final List<TeamPerson> members, invited, viewers;
   final List<TeamLine> chat;
+  final List<TeamVoiceMember> voice;
   final TeamStream? stream;
   Team(Map j)
       : id = '${j['id']}',
@@ -72,6 +82,11 @@ class Team {
         invited = TeamPerson.list(j['invited']),
         viewers = TeamPerson.list(j['viewers']),
         chat = [for (final l in (j['chat'] as List?) ?? const []) TeamLine(l as Map)],
+        voice = [
+          for (final v in (j['voice'] as List?) ?? const [])
+            if (TeamPerson.of((v as Map)['user']) != null)
+              TeamVoiceMember('${v['id']}', TeamPerson.of(v['user'])!, v['muted'] == true)
+        ],
         stream = j['stream'] is Map ? TeamStream(j['stream'] as Map) : null;
 
   /// Who is watching now. The owner counts while the video runs.
@@ -94,6 +109,7 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
   bool installed = false; // the server has the plugin
   bool available = false; // and this person may use it
   bool canHost = false; // plugin 1.2 or later: takes hosts that play the original file
+  bool voiceAllowed = false; // the admin left voice chat on
   double maxMbps = 0; // the admin's size limit, 0 = none
   String? me;
   List<Team> teams = [];
@@ -105,6 +121,13 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Video pages open now: no popups over those.
   final players = ValueNotifier<int>(0);
+
+  /// The voice chat this device is in. It goes on when the video or the team page closes.
+  TeamVoice? voice;
+  final _notes = StreamController<String>.broadcast();
+
+  /// Things to tell the person that no button asked for ("You left the voice chat.").
+  Stream<String> get notes => _notes.stream;
 
   /// Someone in the team paused (false) or resumed (true) the owner's video.
   final _commands = StreamController<bool>.broadcast();
@@ -168,8 +191,9 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
     _session++;
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    leaveVoice();
     _closeSocket();
-    installed = available = canHost = _busy = _again = _left = _away = false;
+    installed = available = canHost = voiceAllowed = _busy = _again = _left = _away = false;
     _watching = me = null;
     _wish = null;
     teams = [];
@@ -185,12 +209,74 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
       if (!_away) return;
       _away = false;
       refresh();
+      final back = _rejoin;
+      _rejoin = null;
+      if (back != null) joinVoice(back.$1, muted: back.$2).catchError((Object e) => _notes.add(voiceProblem(e)));
     } else if (state == AppLifecycleState.paused) {
       _away = true;
+      // the microphone is never open while the app is out of sight; it comes back with the app
+      final v = voice;
+      if (v != null) {
+        _rejoin = (v.team, v.muted);
+        leaveVoice();
+      }
       _poll?.cancel();
       _closeSocket();
     }
   }
+
+  (String, bool)? _rejoin;
+
+  // ------------------------------------------------------------------ voice
+
+  /// Joins the team's voice chat. Throws when the microphone or the server says no.
+  Future<void> joinVoice(String id, {bool muted = false}) async {
+    await leaveVoice();
+    late final TeamVoice v;
+    v = TeamVoice(
+      id,
+      muted: muted,
+      call: (m, p, [body]) => api.plugin(m, '/WatchTeam/$p', body),
+      say: _notes.add,
+      changed: () {
+        if (v.over && voice == v) voice = null;
+        notifyListeners();
+      },
+    );
+    voice = v;
+    notifyListeners();
+    // the others' answers come over the socket
+    for (var i = 0; i < 40 && _socket == null && !socketOptional; i++) {
+      _reconnect?.cancel();
+      _connect();
+      await Future.delayed(const Duration(milliseconds: 250));
+      if (v.over) return;
+    }
+    if (_socket == null && !socketOptional) {
+      await v.leave();
+      throw const VoiceError('No live connection to the server. Please try again.');
+    }
+    await v.join();
+    await refresh();
+  }
+
+  /// Tests have no socket.
+  @visibleForTesting
+  static bool socketOptional = false;
+
+  Future<void> leaveVoice() async {
+    final v = voice;
+    voice = null;
+    await v?.leave();
+    if (v != null) await refresh();
+  }
+
+  static String voiceProblem(Object e) => switch (e) {
+        VoiceError() => e.message,
+        PluginError(status: 409) => 'This voice chat is full.',
+        PluginError(status: 404) => 'Voice chat is switched off on this server.',
+        _ => 'Could not join voice. Please try again.',
+      };
 
   /// Follow [id]'s video (null: stopped). The team sees who is watching.
   void watch(String? id) {
@@ -212,7 +298,8 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
     final sent = DateTime.now().millisecondsSinceEpoch;
     try {
       final q = _watching ?? (left ? '00000000-0000-0000-0000-000000000000' : null);
-      final j = await api.plugin('GET', '/WatchTeam/State${q == null ? '' : '?watching=$q'}');
+      final query = [if (q != null) 'watching=$q', if (voice?.id != null) 'voice=${voice!.id}'].join('&');
+      final j = await api.plugin('GET', '/WatchTeam/State${query.isEmpty ? '' : '?$query'}');
       if (session != _session) return;
       if (j is Map && j['teams'] is List) {
         if (left) _left = false;
@@ -247,6 +334,7 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
     installed = true;
     available = j['hidden'] != true;
     canHost = j['appHosts'] == true;
+    voiceAllowed = j['voice'] == true;
     maxMbps = (j['appMaxMbps'] as num?)?.toDouble() ?? 0;
     me = j['me'] as String?;
     teams = [for (final t in j['teams'] as List) if ((t as Map)['owner'] != null) Team(t)];
@@ -267,6 +355,8 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
       }
       if ((_read[t.id] ?? 0) > (t.chat.lastOrNull?.id ?? 0)) _read[t.id] = 0;
     }
+    final v = voice;
+    if (v != null) v.sync(voiceAllowed ? team(v.team)?.voice.map((m) => m.id) : null);
     if (available) {
       _connect();
     } else {
@@ -279,7 +369,7 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
   void _schedule() {
     _poll?.cancel();
     if (!installed || !available || _away) return; // looked at again when Home reloads
-    final active = _watching != null || players.value > 0;
+    final active = _watching != null || voice != null || players.value > 0;
     _poll = Timer(Duration(seconds: _socket != null ? 20 : (active ? 2 : 15)), refresh);
   }
 
@@ -345,7 +435,13 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
         _alive = Timer.periodic(Duration(seconds: (s ~/ 2).clamp(5, 60)),
             (_) => _socket?.add('{"MessageType":"KeepAlive"}'));
       case 'GeneralCommand':
-        if (data is Map && data['Name'] == 'WatchTeam') refresh();
+        if (data is! Map || data['Name'] != 'WatchTeam') return;
+        final a = data['Arguments'];
+        if (a is Map && a['Voice'] != null) {
+          voice?.onSignal('${a['From']}', '${a['To']}', '${a['Voice']}');
+        } else {
+          refresh();
+        }
       case 'Playstate':
         final c = data is Map ? data['Command'] : null;
         if (c == 'Pause' || c == 'Unpause') _commands.add(c == 'Unpause');

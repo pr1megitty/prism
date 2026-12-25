@@ -13,6 +13,7 @@ import 'package:prism/screens/team_settings_screen.dart';
 import 'package:prism/settings.dart';
 import 'package:prism/subtitles/sub_style.dart';
 import 'package:prism/team/team_widgets.dart';
+import 'package:prism/team/voice.dart';
 import 'package:prism/team/watch_team.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,13 +68,59 @@ class _Engine implements PlayEngine {
       };
 }
 
+/// A microphone and calls that only take notes.
+class _Voice implements VoiceEngine {
+  static final log = <String>[];
+  static final peers = <_Peer>[];
+  static String? refuse;
+  @override
+  Future<void> open() async {
+    if (refuse != null) throw VoiceError(refuse!);
+    log.add('open');
+  }
+
+  @override
+  void mute(bool on) => log.add('mute $on');
+  @override
+  Future<void> keepMic() async => log.add('keep');
+  @override
+  Future<void> close() async => log.add('close');
+  @override
+  Future<VoicePeer> peer(List<dynamic> ice) async {
+    peers.add(_Peer());
+    return peers.last;
+  }
+}
+
+class _Peer extends VoicePeer {
+  bool closed = false;
+  String? got;
+  (double, double) loud = (0, 0);
+  @override
+  Future<String> offer() async => '{"type":"offer","sdp":"o"}';
+  @override
+  Future<String> answer(String offer) async {
+    got = offer;
+    return '{"type":"answer","sdp":"a"}';
+  }
+
+  @override
+  Future<void> accept(String answer) async => got = answer;
+  @override
+  Future<(double, double)> levels() async => loud;
+  @override
+  Future<void> close() async => closed = true;
+}
+
 /// A server with the plugin, holding one team.
 class _Server {
   final calls = <(String, dynamic)>[];
   bool plugin = true, owner = false, member = true, hidden = false, invited = false;
   int streamStatus = 204;
   Map<String, dynamic>? stream;
-  List<Map<String, dynamic>> chat = [];
+  List<Map<String, dynamic>> chat = [], voice = [];
+  bool voiceOn = true;
+  int voiceStatus = 200;
   Map<String, dynamic> config = {
     'HiddenUserIds': 'aa', 'MaxMbps': 10, 'VoiceEnabled': true, 'TurnPassword': 'keep me', 'AppEnabled': true, 'AppMaxMbps': 0 //
   };
@@ -92,6 +139,12 @@ class _Server {
       if (!plugin) return http.Response('', 404);
       if (r.method != 'GET') calls.add(('${r.method} $p', r.body.isEmpty ? null : jsonDecode(r.body)));
       if (p.endsWith('/Stream') && r.method == 'POST') return http.Response('', streamStatus);
+      if (p == '/WatchTeam/Teams/t/Voice') {
+        if (voiceStatus != 200) return http.Response('', voiceStatus);
+        final others = [for (final v in voice) v['id']];
+        voice.add({'id': 'mine', 'user': me, 'muted': false});
+        return json({'peer': 'mine', 'ice': [], 'peers': others});
+      }
       if (p.startsWith('/Plugins')) {
         if (r.method == 'GET') return json(config);
         config = jsonDecode(r.body);
@@ -99,13 +152,13 @@ class _Server {
       if (p == '/WatchTeam/Admin/Teams') return json([{'id': 't', 'name': 'Us', 'owner': 'Anna', 'members': ['Me'], 'invited': 0, 'live': true}]);
       if (p != '/WatchTeam/State') return http.Response('', 204);
       return json({
-        'now': DateTime.now().millisecondsSinceEpoch, 'me': 'u', 'appHosts': true, 'appMaxMbps': 20, 'hidden': hidden, //
+        'now': DateTime.now().millisecondsSinceEpoch, 'me': 'u', 'appHosts': true, 'appMaxMbps': 20, 'hidden': hidden, 'voice': voiceOn, //
         'invites': [if (invited) {'id': 'i', 'name': 'Club', 'owner': anna}],
         'teams': [
           if (member && !hidden)
             {
               'id': 't', 'name': 'Us', 'isOwner': owner, 'sharing': true, 'owner': owner ? me : anna, //
-              'members': [owner ? anna : me], 'viewers': [me], 'chat': chat, 'stream': stream,
+              'members': [owner ? anna : me], 'viewers': [me], 'chat': chat, 'stream': stream, 'voice': voice,
             }
         ],
       });
@@ -156,7 +209,106 @@ void main() {
     await settle(t);
   }
 
-  setUp(() => server = _Server());
+  setUp(() {
+    server = _Server();
+    _Voice.log.clear();
+    _Voice.peers.clear();
+    _Voice.refuse = null;
+    TeamVoice.engine = _Voice.new;
+    WatchTeam.socketOptional = true;
+  });
+
+  testWidgets('voice: join from the player, call who is there, mute, show who talks, leave', (t) async {
+    server.play('f1', 100);
+    server.voice = [
+      {'id': 'annas', 'user': _Server.anna, 'muted': false}
+    ];
+    await run(t, () async {
+      t.view.physicalSize = const Size(800, 360);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await member(t, 'f1', 100);
+      await t.tap(find.byTooltip('Join voice'));
+      await settle(t);
+      expect(_Voice.log, ['open', 'mute false']);
+      final signal = server.calls.lastWhere((c) => c.$1 == 'POST /WatchTeam/Voice/mine/Signal');
+      expect(signal.$2['to'], 'annas');
+      expect(jsonDecode(signal.$2['data'])['type'], 'offer');
+      await watchTeam.voice!.onSignal('annas', 'mine', '{"type":"answer","sdp":"x"}');
+      expect(_Voice.peers.single.got, contains('answer'));
+      _Voice.peers.single
+        ..onState!(true)
+        ..loud = (0, 0.5);
+      await settle(t);
+      expect(watchTeam.voice!.talking.value, {'annas'});
+
+      await t.tap(find.byTooltip('Team chat'));
+      await settle(t);
+      expect(find.text('Leave voice'), findsOneWidget);
+      expect(t.takeException(), isNull); // fits a phone on its side
+      await t.tap(find.text('Mute'));
+      await settle(t);
+      expect(_Voice.log.last, 'mute true');
+      expect(server.calls.last.$2, {'muted': true});
+      expect(engine.on, true); // the film goes on
+      await t.tap(find.text('Leave voice'));
+      await settle(t);
+      expect(_Voice.log.last, 'close');
+      expect(_Voice.peers.single.closed, true);
+      expect(server.calls.last.$1, 'DELETE /WatchTeam/Voice/mine');
+      expect(find.text('Join voice'), findsOneWidget);
+    });
+  });
+
+  testWidgets('voice: answers a newcomer, drops who left, ends when removed or switched off', (t) async {
+    await run(t, () async {
+      await watchTeam.joinVoice('t', muted: true);
+      expect(_Voice.log, ['open', 'mute true']);
+      final v = watchTeam.voice!;
+      await v.onSignal('new', 'other-device', '{"type":"offer","sdp":"o"}');
+      expect(_Voice.peers, isEmpty); // not for this device
+      await v.onSignal('new', 'mine', '{"type":"offer","sdp":"o"}');
+      final s = server.calls.last;
+      expect((s.$1, s.$2['to'], jsonDecode(s.$2['data'])['type']), ('POST /WatchTeam/Voice/mine/Signal', 'new', 'answer'));
+      server.voice.add({'id': 'new', 'user': _Server.anna, 'muted': false});
+      await watchTeam.refresh();
+      expect(_Voice.peers.single.closed, false);
+      server.voice.removeLast();
+      await watchTeam.refresh();
+      expect(_Voice.peers.single.closed, true);
+      final said = <String>[];
+      final sub = watchTeam.notes.listen(said.add);
+      server.voiceOn = false;
+      await watchTeam.refresh();
+      await t.pump();
+      expect(watchTeam.voice, null);
+      expect(_Voice.log.last, 'close'); // the microphone is off
+      expect(said, ['You left the voice chat.']);
+      sub.cancel(); // awaiting it never returns under the fake clock
+    });
+  });
+
+  testWidgets('voice: a blocked microphone or a full chat is explained, and nothing stays open', (t) async {
+    await run(t, () async {
+      await t.pumpWidget(MaterialApp(builder: (_, c) => TeamPopup(child: c!), home: const TeamScreen()));
+      await settle(t);
+      _Voice.refuse = 'The microphone is blocked. Allow it for PR1ME in your device’s settings.';
+      await t.tap(find.text('Join voice'));
+      await settle(t);
+      expect(find.textContaining('microphone is blocked'), findsOneWidget);
+      expect(watchTeam.voice, null);
+      _Voice.refuse = null;
+      server.voiceStatus = 409;
+      await t.tap(find.text('Join voice'));
+      await settle(t, 5000);
+      expect(find.text('This voice chat is full.'), findsOneWidget);
+      expect(_Voice.log.last, 'close');
+      server.voiceOn = false;
+      await watchTeam.refresh();
+      await settle(t);
+      expect(find.text('Join voice'), findsNothing); // the admin switched it off
+    });
+  });
 
   testWidgets('a member follows the owner: speed for small gaps, a jump for big ones, pauses, next video', (t) async {
     server.play('f1', 100);

@@ -722,6 +722,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (pos < start) pos = start; // the engine has not said so yet, but a team must not hear 0:00
     _posAt = DateTime.now();
     _openId = it.id;
+    watchTeam.voice?.keepMic();
     _share();
     if (start > const Duration(seconds: 10)) _resumeGuard(start);
     api.reportStart(it.id, start.inMicroseconds * 10);
@@ -1719,6 +1720,23 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                           active: _panel == 'team');
                     },
                   ),
+                if (_shownTeam != null && watchTeam.voiceAllowed)
+                  ListenableBuilder(
+                    listenable: watchTeam,
+                    builder: (context, _) {
+                      final t = _shownTeam;
+                      final v = watchTeam.voice?.team == t?.id ? watchTeam.voice : null;
+                      return _pillBtn(
+                          Icon(v == null
+                              ? Icons.mic_none_rounded
+                              : (v.muted ? Icons.mic_off_rounded : Icons.mic_rounded)),
+                          v == null ? 'Join voice' : (v.id == null ? 'Connecting' : (v.muted ? 'Unmute' : 'Mute')),
+                          () {
+                        if (t != null) toggleVoice(context, t.id);
+                        _scheduleHide();
+                      }, active: v != null && !v.muted);
+                    },
+                  ),
                 if (!_member && _seriesId != null && (_episodes == null || _episodes!.length > 1))
                   _pillBtn(const _StackIcon(), 'Episodes', () {
                     _togglePanel('episodes');
@@ -1894,6 +1912,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   Text(t.watching.length > 1 ? 'Watching: ${teamNames(t.watching)}' : 'Nobody has joined yet',
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: T.caption),
+                  if (watchTeam.voiceAllowed) ...[const SizedBox(height: 10), VoiceBar(t)],
                 ]),
               ),
             Expanded(child: TeamChat(teamId: t.id, dense: true)),
