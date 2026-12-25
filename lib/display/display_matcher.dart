@@ -142,10 +142,8 @@ class _WinDisplay {
       ..sort();
     int? best;
     for (final hz in hzs) {
-      if (_error(_effective(hz), fps) < 0.003) {
-        best = hz;
-        break; // lowest rate that fits
-      }
+      // the highest that fits: at 24 Hz a picture that is a moment late misses its only chance
+      if (_error(_effective(hz), fps) < 0.003) best = hz;
     }
     if (best == null) return '';
 

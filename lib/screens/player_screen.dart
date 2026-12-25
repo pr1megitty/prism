@@ -435,6 +435,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         full = await api.item(it.id).timeout(const Duration(seconds: 6));
       } catch (_) {}
       if (!mounted || _item.id != it.id) return;
+      if (full == null || full.streams.isEmpty) {
+        // too slow, or the server has not looked into the file yet: play now, ask again meanwhile
+        _detailsLater(it);
+        if (full == null && it.streams.isNotEmpty) full = it; // the Details page had them
+      }
       if (full != null) setState(() => _full = full);
     }
     final f = full ?? it;
@@ -472,7 +477,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         bitrate: src?.bitrate,
       );
       if (e is ExoEngine) {
-        final ok = await _applyExoPlan(e, f, plan);
+        // the details may have come while the file was opening (see _detailsLater)
+        final now = _full ?? f;
+        final ok = await _applyExoPlan(e, now, identical(now, f) ? plan : await _planTracks(now));
         if (!ok) {
           _fallBackToMpv('no usable sound track');
           return;
@@ -496,6 +503,35 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     api.reportStart(it.id, start.inMicroseconds * 10);
     Future.delayed(const Duration(seconds: 3), _probe);
     _scheduleHide();
+  }
+
+  /// The file's details did not come before playback started. Without them the menus are empty on
+  /// Android, where the track list is the server's (mpv reads its own from the file).
+  Future<void> _detailsLater(Item it) async {
+    for (var n = 1; n <= 10; n++) {
+      await Future.delayed(Duration(seconds: math.min(2 * n, 10)));
+      if (!mounted || _item.id != it.id) return;
+      Item f;
+      try {
+        f = await api.item(it.id);
+      } catch (_) {
+        continue;
+      }
+      if (!mounted || _item.id != it.id) return;
+      if (f.streams.isEmpty) continue;
+      setState(() {
+        _full = f;
+        // what is playing: without a chosen version, the address was the item's own
+        _source ??= f.sources.where((s) => s.id == it.id).firstOrNull ?? f.sources.firstOrNull;
+      });
+      final e = _eng;
+      if (e is ExoEngine) {
+        _provideExoTracks(e, f);
+        // the remembered or preferred subtitle, unless one was picked by hand by now
+        if (e.subtitleId == 'no') await _startSubtitle(e, f, await _planTracks(f));
+      }
+      return;
+    }
   }
 
   Future<void> _switchTo(Item it) async {
@@ -806,6 +842,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// Returns false when the file has sound that ExoPlayer can't play on this phone.
   Future<bool> _applyExoPlan(ExoEngine e, Item f, _TrackPlan plan) async {
     final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
+    _provideExoTracks(e, f);
+
+    if (audioStreams.isNotEmpty) {
+      final info = await e.audioInfo();
+      if (!info.selected && settings.androidEngine == 'auto') return false;
+      if (plan.audio != null && '${plan.audio}' != e.audioId) {
+        await e.setAudioTrack(AudioTrack('${plan.audio}', null, null));
+      }
+    }
+
+    await _startSubtitle(e, f, plan);
+    return true;
+  }
+
+  void _provideExoTracks(ExoEngine e, Item f) {
+    final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
     final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
     e.provideTracks(
       audio: [
@@ -817,15 +869,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           SubtitleTrack('$i', subStreams[i].title, subStreams[i].language),
       ],
     );
+  }
 
-    if (audioStreams.isNotEmpty) {
-      final info = await e.audioInfo();
-      if (!info.selected && settings.androidEngine == 'auto') return false;
-      if (plan.audio != null && '${plan.audio}' != e.audioId) {
-        await e.setAudioTrack(AudioTrack('${plan.audio}', null, null));
-      }
-    }
-
+  /// Turns on the remembered subtitle, or the first in the preferred language.
+  Future<void> _startSubtitle(ExoEngine e, Item f, _TrackPlan plan) async {
+    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
     int? sub = plan.sub;
     if (sub == null && !plan.subOff && settings.subLang.isNotEmpty && settings.subLang != 'off') {
       final want = settings.subLang.toLowerCase();
@@ -837,9 +885,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         }
       }
     }
+    if (sub != null && _imageSub(subStreams[sub].codec)) sub = null; // ExoPlayer can't draw pictures
     if (sub != null) await e.setSubtitleTrack(SubtitleTrack('$sub', null, null));
     _note('tracks: audio=${e.audioId} subtitle=${sub ?? 'off'}');
-    return true;
   }
 
   /// Downloads a text subtitle from the server and hands it to ExoPlayer's overlay.

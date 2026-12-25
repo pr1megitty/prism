@@ -189,9 +189,44 @@ class MpvEngine implements PlayEngine {
               style,
               lift),
         ),
+        if (Platform.isWindows)
+          StreamBuilder<bool>(
+            stream: player.stream.playing,
+            initialData: player.state.playing,
+            builder: (context, snap) => snap.data == true ? const _SteadyFrames() : const SizedBox.shrink(),
+          ),
       ],
     );
   }
+}
+
+/// Windows: redraws the app at every screen refresh while a video plays. media_kit hands each
+/// picture over with a copy the graphics card may not have finished when Flutter draws, and Flutter
+/// then draws nothing until the next picture: about ten a half minute were never seen. The next
+/// refresh now picks them up. Costs about 0.2 ms a refresh, as nothing is rebuilt.
+class _SteadyFrames extends StatefulWidget {
+  const _SteadyFrames();
+  @override
+  State<_SteadyFrames> createState() => _SteadyFramesState();
+}
+
+class _SteadyFramesState extends State<_SteadyFrames> with SingleTickerProviderStateMixin {
+  late final _ticker = createTicker((_) {});
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker.start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 // ---------------------------------------------------------------------------- subtitles for ExoPlayer
