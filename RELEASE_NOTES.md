@@ -1,20 +1,18 @@
-## PR1ME 0.18.1
+## PR1ME 0.18.2
 
 ### Fixed
-- **Windows: smoother playback.** Some pictures of a video never reached the screen, which showed as
-  small stutters. All of them are shown now.
-- **Windows: better screen refresh rate.** When PR1ME matches the screen to a video, it picks the
-  highest rate that fits instead of the lowest.
-- **Android: subtitles missing from the player's menu.** When the server was slow to describe a file,
-  its subtitles and sound tracks stayed hidden until the app was restarted. They now appear by
-  themselves while the video plays.
+- **Android: the screen stays on while a video plays.** The phone's own screen timeout could turn the
+  screen off in the middle of a video. When the video is paused or finished, the screen turns off as
+  usual.
+
+Windows, iPhone and iPad work the same as in 0.18.1.
 
 ### Updating on Android
-- From 0.18.0: install over it, nothing is lost.
+- From 0.18.0 or 0.18.1: install over it, nothing is lost.
 - From 0.17.0 or older: uninstall the old version first, one last time.
 
 ### Downloads
-- Windows: `PR1ME-Setup-0.18.1.exe` (installer) or `PR1ME-v0.18.1-windows-x64.zip` (portable)
-- Android: `PR1ME-v0.18.1-android.apk`
-- iPhone and iPad (iOS 15 or later): `PR1ME-v0.18.1-ios-unsigned.ipa`, installed with Sideloadly,
+- Windows: `PR1ME-Setup-0.18.2.exe` (installer) or `PR1ME-v0.18.2-windows-x64.zip` (portable)
+- Android: `PR1ME-v0.18.2-android.apk`
+- iPhone and iPad (iOS 15 or later): `PR1ME-v0.18.2-ios-unsigned.ipa`, installed with Sideloadly,
   AltStore or SideStore

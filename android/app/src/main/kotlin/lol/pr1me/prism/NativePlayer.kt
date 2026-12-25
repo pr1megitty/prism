@@ -267,6 +267,9 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, ev: Player.Events) {
+            // the phone's screen timeout would otherwise turn the screen off in the middle of a video
+            surface?.keepScreenOn = player.playWhenReady &&
+                (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
             send(
                 mapOf(
                     "t" to "state",
