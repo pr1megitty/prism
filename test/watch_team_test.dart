@@ -228,7 +228,10 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
       await member(t, 'f1', 100);
-      await t.tap(find.byTooltip('Join voice'));
+      expect(find.byIcon(Icons.mic_none_rounded), findsNothing); // voice lives in the team panel only
+      await t.tap(find.byTooltip('Team chat'));
+      await settle(t);
+      await t.tap(find.text('Join voice'));
       await settle(t);
       expect(_Voice.log, ['open', 'mute false']);
       final signal = server.calls.lastWhere((c) => c.$1 == 'POST /WatchTeam/Voice/mine/Signal');
@@ -241,9 +244,6 @@ void main() {
         ..loud = (0, 0.5);
       await settle(t);
       expect(watchTeam.voice!.talking.value, {'annas'});
-
-      await t.tap(find.byTooltip('Team chat'));
-      await settle(t);
       expect(find.text('Leave voice'), findsOneWidget);
       expect(t.takeException(), isNull); // fits a phone on its side
       await t.tap(find.text('Mute'));

@@ -65,7 +65,8 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
 
 - The artwork is the card: 4 radius, 1 px inner highlight, skeleton in surface 1 at the exact size.
 - Hover and keyboard focus: 1.03 scale over 200 ms and a 2 px white outline 3 px outside.
-- Watched: 18 px dark disc with a check, top right. In progress: 3 px accent bar inset 6 px.
+- Watched: 18 px dark disc with a check, top right. A collection shows how many titles it holds in
+  the same dark badge, right of the check. In progress: 3 px accent bar inset 6 px.
 - Row header: section style on the left. Desktop row arrows sit at the row edges.
 
 ## Navigation
@@ -85,9 +86,9 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
 - **Watch Team:** a people icon left of the avatar on Home, only when the server has the Watch Team
   plugin. An accent dot marks an invitation, a new message or a video to join. It opens a page on
   phones and a 440 dialog from 800 px. The join popup sits at the top on phones and bottom right on
-  wide windows, never over a video. In the player the same icon opens the chat panel, with a
-  mic button beside it (join voice, then mute and unmute; leaving is in the panel). Someone talking
-  gets an accent ring. The Home icon turns accent while this device is in voice. Admins find the
+  wide windows, never over a video. In the player the same icon opens the chat panel, which
+  also holds the voice buttons (join, mute, leave); there is no separate mic button. Someone talking
+  gets an accent ring. The icon turns accent while this device is in voice. Admins find the
   settings under Settings > Admin > Watch Team (stored in the plugin, `lib/team/`).
 - Inner pages use a transparent top bar with a 44 px back button.
 

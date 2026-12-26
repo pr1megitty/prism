@@ -1713,28 +1713,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                             isLabelVisible: t != null && _panel != 'team' && watchTeam.unread(t) > 0,
                             backgroundColor: kAccent,
                             smallSize: 8,
-                            child: const Icon(Icons.groups_outlined),
+                            // accent while the voice chat is on, as on Home
+                            child: Icon(Icons.groups_outlined,
+                                color: watchTeam.voice != null ? kAccentText : null),
                           ),
                           'Team chat',
                           () => _togglePanel('team'),
                           active: _panel == 'team');
-                    },
-                  ),
-                if (_shownTeam != null && watchTeam.voiceAllowed)
-                  ListenableBuilder(
-                    listenable: watchTeam,
-                    builder: (context, _) {
-                      final t = _shownTeam;
-                      final v = watchTeam.voice?.team == t?.id ? watchTeam.voice : null;
-                      return _pillBtn(
-                          Icon(v == null
-                              ? Icons.mic_none_rounded
-                              : (v.muted ? Icons.mic_off_rounded : Icons.mic_rounded)),
-                          v == null ? 'Join voice' : (v.id == null ? 'Connecting' : (v.muted ? 'Unmute' : 'Mute')),
-                          () {
-                        if (t != null) toggleVoice(context, t.id);
-                        _scheduleHide();
-                      }, active: v != null && !v.muted);
                     },
                   ),
                 if (!_member && _seriesId != null && (_episodes == null || _episodes!.length > 1))

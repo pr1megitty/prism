@@ -116,7 +116,9 @@ class _PosterCardState extends State<PosterCard> {
           onSecondaryTap: widget.onLongPress,
           child: Semantics(
             button: true,
-            label: widget.playDirect ? 'Play ${item.name}' : item.name,
+            label: widget.playDirect
+                ? 'Play ${item.name}'
+                : [item.name, if (item.collectionSize case final n?) '$n in collection'].join(', '),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -151,6 +153,14 @@ class _PosterCardState extends State<PosterCard> {
     );
   }
 
+  Widget _badge(Widget child) => Container(
+        height: 18,
+        constraints: const BoxConstraints(minWidth: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        decoration: BoxDecoration(color: const Color(0xBF09090C), borderRadius: BorderRadius.circular(9)),
+        child: Center(widthFactor: 1, child: child),
+      );
+
   Widget _art(Item item, String? backdrop) => ClipRRect(
         borderRadius: BorderRadius.circular(kRadiusArt),
         child: Stack(
@@ -174,17 +184,18 @@ class _PosterCardState extends State<PosterCard> {
                 border: Border.all(color: kLine),
               ),
             ),
-            if (item.played)
-              Align(
-                alignment: Alignment.topRight,
-                child: Container(
-                  margin: const EdgeInsets.all(6),
-                  width: 18,
-                  height: 18,
-                  decoration: const BoxDecoration(color: Color(0xBF09090C), shape: BoxShape.circle),
-                  child: const Icon(Icons.check_rounded, size: 12, color: kText1),
-                ),
-              ),
+            Positioned(
+              top: 6,
+              right: 6,
+              child: Row(spacing: 4, children: [
+                if (item.played) _badge(const Icon(Icons.check_rounded, size: 12, color: kText1)),
+                if (item.collectionSize case final n?)
+                  _badge(Text('$n',
+                      textScaler: TextScaler.noScaling,
+                      style: const TextStyle(
+                          fontSize: 11, height: 1, fontWeight: FontWeight.w700, color: kText1))),
+              ]),
+            ),
             if (item.progress != null)
               Positioned(
                 left: 6,

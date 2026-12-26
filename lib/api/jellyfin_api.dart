@@ -288,6 +288,9 @@ class Item {
     );
   }
 
+  /// How many titles a collection holds; null for anything else, or when it is not known.
+  int? get collectionSize => type == 'BoxSet' && (childCount ?? 0) > 0 ? childCount : null;
+
   /// Movie, Series, Collection, Episode...
   String get typeLabel {
     switch (type) {
@@ -560,7 +563,7 @@ class JellyfinApi {
       'StartIndex': '$start',
       'Limit': '$limit',
       'EnableTotalRecordCount': 'true',
-      'Fields': 'Overview',
+      'Fields': 'Overview,ChildCount',
     };
     final j = await _get('/Users/$userId/Items', q);
     return (items: _items(j), total: (j['TotalRecordCount'] as num?)?.toInt() ?? 0);
@@ -610,7 +613,7 @@ class JellyfinApi {
         'Recursive': 'true',
         'IncludeItemTypes': 'Movie,Series,BoxSet',
         'Limit': '80',
-        'Fields': 'Overview',
+        'Fields': 'Overview,ChildCount',
       }));
 
   Future<List<Item>> searchEpisodes(String q) async => _items(await _get(
