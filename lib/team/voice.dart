@@ -83,7 +83,14 @@ class RtcVoiceEngine implements VoiceEngine {
       await WebRTC.initialize(options: {'androidAudioConfiguration': _android.toMap()});
       await Helper.setAndroidAudioConfiguration(_android);
     }
-    if (Platform.isIOS) await _apple(AppleAudioCategory.playAndRecord);
+    if (Platform.isIOS) {
+      await WebRTC.initialize();
+      try {
+        final ok = await const MethodChannel('prism/device').invokeMethod<bool>('plainVoiceSound');
+        if (ok != true) debugPrint('[prism] voice: iPhone call sound could not be switched off');
+      } catch (_) {}
+      await _apple(AppleAudioCategory.playAndRecord);
+    }
     try {
       _mic = await navigator.mediaDevices.getUserMedia({
         'audio': {'echoCancellation': true, 'noiseSuppression': true, 'autoGainControl': true},

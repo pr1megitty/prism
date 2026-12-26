@@ -39,6 +39,24 @@ import UIKit
     }
   }
 
+  /// Voice chat without Apple's call sound, which turns the movie down and gives the volume buttons a
+  /// call to change. WebRTC then filters the echo itself. flutter_webrtc has no Dart call for this, so
+  /// it is looked up by name; false when a later version no longer has it.
+  private func plainVoiceSound() -> Bool {
+    func get(_ o: AnyObject?, _ name: String) -> AnyObject? {
+      let s = NSSelectorFromString(name)
+      guard let o = o, o.responds(to: s) else { return nil }
+      return o.perform(s)?.takeUnretainedValue()
+    }
+    let plugin = get(NSClassFromString("FlutterWebRTCPlugin"), "sharedSingleton")
+    let set = NSSelectorFromString("setPlatformVoiceProcessingAllowed:")
+    guard let module = get(get(plugin, "peerConnectionFactory"), "audioDeviceModule") as? NSObject,
+      module.responds(to: set)
+    else { return false }
+    typealias Setter = @convention(c) (AnyObject, Selector, ObjCBool) -> Int
+    return unsafeBitCast(module.method(for: set), to: Setter.self)(module, set, false) == 0
+  }
+
   private func deviceChannel(_ messenger: FlutterBinaryMessenger) {
     let ch = FlutterMethodChannel(name: "prism/device", binaryMessenger: messenger)
     ch.setMethodCallHandler { [weak self] call, result in
@@ -50,6 +68,8 @@ import UIKit
         let v = (call.arguments as? [String: Any])?["value"] as? Double ?? 0.5
         self.setSystemVolume(Float(v))
         result(nil)
+      case "plainVoiceSound":
+        result(self.plainVoiceSound())
       case "getBrightness":
         result(Double(UIScreen.main.brightness))
       case "setBrightness":
