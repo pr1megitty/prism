@@ -85,6 +85,12 @@ class _Voice implements VoiceEngine {
   Future<void> keepMic() async => log.add('keep');
   @override
   Future<void> close() async => log.add('close');
+  static bool iphone = false;
+  @override
+  bool get endsWithVideo => iphone;
+  @override
+  set volume(double v) => loud = v;
+  static double loud = -1;
   @override
   Future<VoicePeer> peer(List<dynamic> ice) async {
     peers.add(_Peer());
@@ -95,7 +101,7 @@ class _Voice implements VoiceEngine {
 class _Peer extends VoicePeer {
   bool closed = false;
   String? got;
-  (double, double) loud = (0, 0);
+  VoiceLevels loud = (ours: 0, theirs: 0, mic: null, heard: null);
   @override
   Future<String> offer() async => '{"type":"offer","sdp":"o"}';
   @override
@@ -107,7 +113,7 @@ class _Peer extends VoicePeer {
   @override
   Future<void> accept(String answer) async => got = answer;
   @override
-  Future<(double, double)> levels() async => loud;
+  Future<VoiceLevels> levels() async => loud;
   @override
   Future<void> close() async => closed = true;
 }
@@ -141,6 +147,7 @@ class _Server {
       if (p.endsWith('/Stream') && r.method == 'POST') return http.Response('', streamStatus);
       if (p == '/WatchTeam/Teams/t/Voice') {
         if (voiceStatus != 200) return http.Response('', voiceStatus);
+        voice.removeWhere((v) => v['id'] == 'mine');
         final others = [for (final v in voice) v['id']];
         voice.add({'id': 'mine', 'user': me, 'muted': false});
         return json({'peer': 'mine', 'ice': [], 'peers': others});
@@ -214,6 +221,7 @@ void main() {
     _Voice.log.clear();
     _Voice.peers.clear();
     _Voice.refuse = null;
+    _Voice.iphone = false;
     TeamVoice.engine = _Voice.new;
     WatchTeam.socketOptional = true;
   });
@@ -233,15 +241,15 @@ void main() {
       await settle(t);
       await t.tap(find.text('Join voice'));
       await settle(t);
-      expect(_Voice.log, ['open', 'mute false']);
+      expect(_Voice.log, ['open', 'mute false', 'keep']);
       final signal = server.calls.lastWhere((c) => c.$1 == 'POST /WatchTeam/Voice/mine/Signal');
       expect(signal.$2['to'], 'annas');
       expect(jsonDecode(signal.$2['data'])['type'], 'offer');
       await watchTeam.voice!.onSignal('annas', 'mine', '{"type":"answer","sdp":"x"}');
       expect(_Voice.peers.single.got, contains('answer'));
       _Voice.peers.single
-        ..onState!(true)
-        ..loud = (0, 0.5);
+        ..onState!(true, false)
+        ..loud = (ours: 0, theirs: 0.5, mic: null, heard: null);
       await settle(t);
       expect(watchTeam.voice!.talking.value, {'annas'});
       expect(find.text('Leave voice'), findsOneWidget);
@@ -263,7 +271,7 @@ void main() {
   testWidgets('voice: answers a newcomer, drops who left, ends when removed or switched off', (t) async {
     await run(t, () async {
       await watchTeam.joinVoice('t', muted: true);
-      expect(_Voice.log, ['open', 'mute true']);
+      expect(_Voice.log, ['open', 'mute true', 'keep']);
       final v = watchTeam.voice!;
       await v.onSignal('new', 'other-device', '{"type":"offer","sdp":"o"}');
       expect(_Voice.peers, isEmpty); // not for this device
@@ -285,6 +293,63 @@ void main() {
       expect(_Voice.log.last, 'close'); // the microphone is off
       expect(said, ['You left the voice chat.']);
       sub.cancel(); // awaiting it never returns under the fake clock
+    });
+  });
+
+  testWidgets('voice: calls again until it works, and opens a microphone that went dead', (t) async {
+    server.voice = [
+      {'id': 'annas', 'user': _Server.anna, 'muted': false}
+    ];
+    int joins() => server.calls.where((c) => c.$1 == 'POST /WatchTeam/Teams/t/Voice').length;
+    await run(t, () async {
+      await watchTeam.joinVoice('t', muted: true);
+      _Voice.peers.last.onState!(true, false);
+      await settle(t, 30000);
+      expect(_Voice.peers.length, 1); // all is well: nobody is called again
+      _Voice.peers.last.onState!(false, false);
+      await settle(t, 16000);
+      expect(_Voice.peers.length, 2);
+      await settle(t, 120000);
+      expect(_Voice.peers.length, greaterThan(4)); // and it does not give up
+      _Voice.peers.last.onState!(true, false);
+      final n = _Voice.peers.length;
+      _Voice.peers.last.loud = (ours: 0, theirs: 0, mic: 5, heard: 9);
+      expect(joins(), 1);
+      await settle(t, 14000);
+      expect(joins(), 2);
+      expect(_Voice.peers.length, n + 1);
+      expect(watchTeam.voice!.muted, true); // still muted
+      expect(_Voice.log.sublist(_Voice.log.length - 3), ['close', 'open', 'mute true']);
+      await watchTeam.leaveVoice();
+    });
+  });
+
+  testWidgets('voice: an iPhone opens the microphone again after a video closed', (t) async {
+    _Voice.iphone = true;
+    await run(t, () async {
+      await watchTeam.joinVoice('t');
+      await t.pumpWidget(MaterialApp(home: PlayerScreen(item: Item(id: 'f1', name: 'Film', type: 'Movie'))));
+      await settle(t);
+      await t.pumpWidget(const SizedBox());
+      await settle(t, 2000);
+      expect(_Voice.log.sublist(_Voice.log.length - 3), ['close', 'open', 'mute false']);
+      expect(watchTeam.voice!.id, 'mine');
+      await watchTeam.leaveVoice();
+    });
+  });
+
+  testWidgets('voice: its own volume, kept for next time', (t) async {
+    await run(t, () async {
+      await t.pumpWidget(MaterialApp(builder: (_, c) => TeamPopup(child: c!), home: const TeamScreen()));
+      await settle(t);
+      expect(find.text('Voice volume'), findsNothing);
+      await t.tap(find.text('Join voice'));
+      await settle(t);
+      expect(_Voice.loud, 1);
+      await t.drag(find.byType(Slider), const Offset(-600, 0));
+      await settle(t);
+      expect((_Voice.loud, settings.voiceVolume), (0, 0));
+      await watchTeam.leaveVoice();
     });
   });
 

@@ -34,6 +34,9 @@ class AppSettings {
   bool customTheme = false;
   String? customPalette; // Palette JSON
 
+  /// How loud the others are in a team's voice chat, 0 to 2. Separate from the movie's volume.
+  double voiceVolume = 1;
+
   /// Text size multiplier for the whole app.
   double textScale = 1.0;
   final ValueNotifier<double> textScaleN = ValueNotifier<double>(1.0);
@@ -82,6 +85,7 @@ class AppSettings {
     customPalette = _p.getString('customPalette'); // new key: older installs saved true without asking
     textScale = _p.getDouble('textScale') ?? 1.0;
     textScaleN.value = textScale;
+    voiceVolume = _p.getDouble('voiceVolume') ?? 1;
     subCustom = _p.getBool('subCustom') ?? false;
     try {
       final raw = _p.getString('subLocal');
@@ -104,6 +108,7 @@ class AppSettings {
     await _p.setBool('customTheme', customTheme);
     if (customPalette != null) await _p.setString('customPalette', customPalette!);
     await _p.setDouble('textScale', textScale);
+    await _p.setDouble('voiceVolume', voiceVolume);
     await _p.setBool('subCustom', subCustom);
     await _p.setString('subLocal', jsonEncode(subLocal.toJson()));
   }

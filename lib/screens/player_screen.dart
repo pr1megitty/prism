@@ -377,7 +377,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     api.reportStop(_item.id, _ticks);
     if (_fullscreen) windowManager.setFullScreen(false);
     displayMatcher.restore();
-    _eng?.dispose();
+    final voice = watchTeam.voice;
+    _eng?.dispose().whenComplete(() => voice?.videoClosed());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     lockPortrait();
     super.dispose();

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 /// The microphone and the calls. An interface, so tests can talk without a sound card.
@@ -12,22 +13,32 @@ abstract class VoiceEngine {
   void mute(bool on);
   Future<VoicePeer> peer(List<dynamic> iceServers);
 
-  /// A new video may take the phone's sound settings back: ask for the microphone's again.
+  /// A new video started: iPhones may have taken the sound settings back, and Windows would turn the
+  /// movie down as it does for phone calls.
   Future<void> keepMic();
+
+  /// iPhone: closing a video switches the whole app's sound off, the microphone with it.
+  bool get endsWithVideo;
+
+  /// How loud the others are: 0 = silent, 1 = as sent, 2 = twice that. The movie is not touched.
+  set volume(double v);
   Future<void> close();
 }
 
+/// [ours] and [theirs]: how loud now, 0 to 1. [mic] and [heard] keep growing while sound really
+/// comes from the microphone and goes to the speaker; null when the device does not say.
+typedef VoiceLevels = ({double ours, double theirs, double? mic, double? heard});
+
 abstract class VoicePeer {
-  /// true = connected, false = failed.
-  void Function(bool ok)? onState;
+  /// The connection changed. [failed]: it will not come back by itself.
+  void Function(bool connected, bool failed)? onState;
 
   /// The full description to send, with all network addresses in it.
   Future<String> offer();
   Future<String> answer(String offer);
   Future<void> accept(String answer);
 
-  /// How loud (ours, theirs) are now, 0 to 1.
-  Future<(double, double)> levels();
+  Future<VoiceLevels> levels();
   Future<void> close();
 }
 
@@ -40,6 +51,8 @@ class VoiceError implements Exception {
 
 class RtcVoiceEngine implements VoiceEngine {
   MediaStream? _mic;
+  final _theirs = <MediaStreamTrack>{};
+  double _volume = 1;
 
   // The movie's sound stays as it is. The usual "phone call" mode would make it thin and quiet, and
   // turn Bluetooth headphones down to call quality.
@@ -100,6 +113,11 @@ class RtcVoiceEngine implements VoiceEngine {
   Future<VoicePeer> peer(List<dynamic> iceServers) async {
     final pc = await createPeerConnection({'iceServers': iceServers, 'sdpSemantics': 'unified-plan'});
     final p = RtcVoicePeer(pc);
+    pc.onTrack = (e) {
+      _theirs.add(e.track);
+      p.onClose = () => _theirs.remove(e.track);
+      _setVolume(e.track);
+    };
     final mic = _mic;
     if (mic != null) {
       for (final t in mic.getAudioTracks()) {
@@ -109,9 +127,27 @@ class RtcVoiceEngine implements VoiceEngine {
     return p;
   }
 
+  void _setVolume(MediaStreamTrack t) => Helper.setVolume(_volume, t).ignore();
+
+  @override
+  set volume(double v) {
+    _volume = v;
+    _theirs.forEach(_setVolume);
+  }
+
+  @override
+  bool get endsWithVideo => Platform.isIOS;
+
   @override
   Future<void> keepMic() async {
-    if (Platform.isIOS && _mic != null) await _apple(AppleAudioCategory.playAndRecord);
+    if (_mic == null) return;
+    if (Platform.isIOS) await _apple(AppleAudioCategory.playAndRecord);
+    if (Platform.isWindows) {
+      await Future.delayed(const Duration(seconds: 1)); // the movie's sound has to be there already
+      try {
+        await const MethodChannel('prism/device').invokeMethod('keepMovieLoud');
+      } catch (_) {}
+    }
   }
 
   @override
@@ -131,13 +167,14 @@ class RtcVoiceEngine implements VoiceEngine {
 class RtcVoicePeer extends VoicePeer {
   final RTCPeerConnection pc;
   final _gathered = Completer<void>();
+  void Function()? onClose;
   RtcVoicePeer(this.pc) {
     pc.onIceGatheringState = (s) {
       if (s == RTCIceGatheringState.RTCIceGatheringStateComplete && !_gathered.isCompleted) _gathered.complete();
     };
     pc.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) onState?.call(true);
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) onState?.call(false);
+      onState?.call(s == RTCPeerConnectionState.RTCPeerConnectionStateConnected,
+          s == RTCPeerConnectionState.RTCPeerConnectionStateFailed);
     };
   }
 
@@ -151,7 +188,10 @@ class RtcVoicePeer extends VoicePeer {
   Future<String> _describe(RTCSessionDescription d) async {
     await pc.setLocalDescription(d);
     await _gathered.future.timeout(const Duration(milliseconds: 2500), onTimeout: () {});
-    return jsonEncode((await pc.getLocalDescription() ?? d).toMap());
+    final full = await pc.getLocalDescription() ?? d;
+    // asks the others to send next to nothing while they are silent, so the movie gets the network
+    final sdp = full.sdp?.replaceAll('useinbandfec=1', 'useinbandfec=1;usedtx=1');
+    return jsonEncode({'type': full.type, 'sdp': sdp});
   }
 
   Future<void> _remote(String data) {
@@ -174,20 +214,26 @@ class RtcVoicePeer extends VoicePeer {
   }
 
   @override
-  Future<(double, double)> levels() async {
+  Future<VoiceLevels> levels() async {
     var ours = 0.0, theirs = 0.0;
+    double? mic, heard;
+    double? n(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v');
     for (final s in await pc.getStats()) {
-      final l = s.values['audioLevel'];
-      final v = l is num ? l.toDouble() : double.tryParse('$l') ?? 0;
-      if (s.type == 'media-source') ours = v;
-      if (s.type == 'inbound-rtp') theirs = v;
+      if (s.type == 'media-source') {
+        ours = n(s.values['audioLevel']) ?? 0;
+        mic = n(s.values['totalSamplesDuration']);
+      } else if (s.type == 'inbound-rtp') {
+        theirs = n(s.values['audioLevel']) ?? 0;
+        heard = n(s.values['totalSamplesReceived']);
+      }
     }
-    return (ours, theirs);
+    return (ours: ours, theirs: theirs, mic: mic, heard: heard);
   }
 
   @override
   Future<void> close() async {
     onState = null;
+    onClose?.call();
     await pc.close();
     await pc.dispose();
   }
@@ -197,11 +243,26 @@ class _Link {
   VoicePeer? peer;
   final at = DateTime.now();
   bool seen = false, connected = false;
-  Timer? timer;
+}
+
+/// Someone we should hear but don't, and when to call them (again).
+class _Lost {
+  int next; // see TeamVoice._now
+  int tries = 0;
+  _Lost(this.next);
+}
+
+/// Who talks, and whether anyone looks at it now.
+class _Talking extends ValueNotifier<Set<String>> {
+  _Talking() : super(const {});
+  bool get shown => hasListeners;
 }
 
 /// This device in a team's voice chat. Sound goes straight between the members; the server only
 /// passes on the descriptions they need to find each other. Works with the plugin's browser side.
+///
+/// It repairs itself: a lost connection is called again for as long as both are in the chat, and a
+/// microphone or speaker that went dead is opened again.
 class TeamVoice {
   @visibleForTesting
   static VoiceEngine Function() engine = RtcVoiceEngine.new;
@@ -210,61 +271,119 @@ class TeamVoice {
   final Future<dynamic> Function(String method, String path, [Object? body]) call;
   final void Function() changed;
   final void Function(String message) say;
-  TeamVoice(this.team, {required this.call, required this.changed, required this.say, this.muted = false});
+  TeamVoice(this.team,
+      {required this.call, required this.changed, required this.say, this.muted = false, double volume = 1}) {
+    _engine.volume = volume;
+  }
 
   final VoiceEngine _engine = engine();
   final Map<String, _Link> _links = {};
+  final Map<String, _Lost> _lost = {};
+  Set<String> _calls = {}; // who we called: we call them again too
+  Set<String> _members = {};
   List<dynamic> _ice = const [];
   DateTime _joined = DateTime.now();
   Timer? _meter;
+  int _beats = 0;
+  int get _now => _beats * 400; // ms in this voice chat
   String? id; // our place in the voice chat, null while connecting
   bool muted;
   bool over = false;
 
-  /// Places in the chat ([id] is ours) where someone speaks now.
-  final talking = ValueNotifier<Set<String>>(const {});
+  final _talking = _Talking();
+
+  /// Places in the chat ([id] is ours) where someone speaks now. Only kept up while somebody listens.
+  ValueNotifier<Set<String>> get talking => _talking;
 
   bool connectedTo(String peer) => _links[peer]?.connected ?? false;
+
+  set volume(double v) => _engine.volume = v;
 
   Future<void> join() async {
     try {
       await _engine.open();
       if (over) return await _engine.close(); // left again while the permission question was open
       _engine.mute(muted);
-      final j = await call('POST', 'Teams/$team/Voice') as Map;
-      final my = '${j['peer']}';
-      if (over) {
-        call('DELETE', 'Voice/$my').ignore();
-        return;
-      }
-      id = my;
-      _joined = DateTime.now();
-      _ice = (j['ice'] as List?) ?? const [];
-      if (muted) _tellMuted();
-      for (final p in j['peers'] as List) {
-        _callPeer('$p', 0); // the newcomer always calls, so nobody calls twice
-      }
-      _meter = Timer.periodic(const Duration(milliseconds: 400), (_) => _measure());
-      changed();
+      await _enter();
+      if (over) return;
+      _meter = Timer.periodic(const Duration(milliseconds: 400), (_) => _beat());
+      keepMic();
     } catch (_) {
       if (!over) await leave();
       rethrow;
     }
   }
 
+  Future<void> _enter() async {
+    final j = await call('POST', 'Teams/$team/Voice') as Map;
+    final my = '${j['peer']}';
+    if (over) {
+      call('DELETE', 'Voice/$my').ignore();
+      return;
+    }
+    id = my;
+    _joined = DateTime.now();
+    _ice = (j['ice'] as List?) ?? const [];
+    if (muted) _tellMuted();
+    _members = {for (final p in j['peers'] as List) '$p'};
+    _calls = {..._members}; // the newcomer always calls, so nobody calls twice
+    _members.forEach(_callPeer);
+    changed();
+  }
+
   Future<void> leave() async {
     if (over) return;
     over = true;
     _meter?.cancel();
-    talking.value = const {};
+    _talking.value = const {};
     final my = id;
     id = null;
-    for (final p in [..._links.keys]) {
-      _hangUp(p);
-    }
+    _hangUpAll();
     if (my != null) call('DELETE', 'Voice/$my').ignore(); // or the server forgets us after 90 s
     changed();
     await _engine.close();
+  }
+
+  bool _restarting = false;
+  int _restartAfter = 0;
+  int _restarts = 0;
+
+  /// Opens the microphone and all connections again, as leaving and joining would.
+  Future<void> restart() async {
+    if (over || id == null || _restarting) return;
+    _restarting = true;
+    // a device that stays dead is tried less and less often
+    _restartAfter = _now + (15000 << _restarts.clamp(0, 5));
+    _restarts++;
+    debugPrint('[prism] voice: restarting');
+    final old = id;
+    id = null;
+    _hangUpAll();
+    changed();
+    try {
+      await _engine.close();
+      if (over) return;
+      await _engine.open();
+      if (over) return await _engine.close();
+      _engine.mute(muted);
+      await _enter(); // the server replaces this device's old place
+    } catch (e) {
+      debugPrint('[prism] voice: $e');
+      call('DELETE', 'Voice/$old').ignore();
+      if (!over) {
+        await leave();
+        say(e is VoiceError ? e.message : 'Voice stopped. Join again to talk.');
+      }
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  /// A video closed.
+  Future<void> videoClosed() async {
+    if (!_engine.endsWithVideo) return;
+    await Future.delayed(const Duration(milliseconds: 700)); // the player lets go of the sound last
+    await restart();
   }
 
   void toggleMute() {
@@ -279,13 +398,18 @@ class TeamVoice {
   Future<void> keepMic() => _engine.keepMic();
 
   void _hangUp(String p) {
-    final l = _links.remove(p);
-    l?.timer?.cancel();
-    l?.peer?.close().ignore();
+    _links.remove(p)?.peer?.close().ignore();
+    _lost.remove(p);
+  }
+
+  void _hangUpAll() {
+    [..._links.keys].forEach(_hangUp);
+    _lost.clear();
+    _frozen.clear();
   }
 
   Future<_Link?> _connect(String p) async {
-    _hangUp(p);
+    _links.remove(p)?.peer?.close().ignore();
     final l = _links[p] = _Link();
     final peer = await _engine.peer(_ice);
     if (over || _links[p] != l) {
@@ -293,37 +417,41 @@ class TeamVoice {
       return null;
     }
     l.peer = peer;
+    peer.onState = (connected, failed) {
+      if (_links[p] != l) return;
+      if (connected) _lost.remove(p);
+      if (failed && _calls.contains(p)) _lost[p]?.next = _now; // no use waiting
+      if (l.connected == connected) return;
+      l.connected = connected;
+      changed();
+    };
     return l;
   }
 
-  Future<void> _callPeer(String p, int tries) async {
-    final l = await _connect(p);
-    if (l == null) return;
-    void again() {
-      if (over || _links[p] != l || l.connected) return;
-      if (tries < 2) {
-        _callPeer(p, tries + 1);
-        return;
-      }
-      _hangUp(p);
-      say('Could not connect voice with someone. Their network may block it.');
-    }
-
-    l.peer!.onState = (ok) => _state(p, l, ok, again);
-    l.timer = Timer(const Duration(seconds: 15), again);
+  Future<void> _callPeer(String p) async {
     try {
+      final l = await _connect(p);
+      if (l == null) return;
       final d = await l.peer!.offer();
       if (_links[p] == l) await call('POST', 'Voice/$id/Signal', {'to': p, 'data': d});
     } catch (e) {
-      debugPrint('[prism] voice: $e'); // the timer tries again
+      debugPrint('[prism] voice: $e'); // called again later
     }
   }
 
-  void _state(String p, _Link l, bool ok, [void Function()? failed]) {
-    if (_links[p] != l) return;
-    l.connected = ok;
-    changed();
-    if (!ok) failed?.call();
+  /// Calls everyone we have lost. The one who called first does it; the other only steps in when
+  /// that takes too long, so two calls don't cross.
+  void _callLost() {
+    for (final p in _members) {
+      if (p == id || connectedTo(p)) continue;
+      final wait = _calls.contains(p) ? 12000 : 35000;
+      final l = _lost[p] ??= _Lost(_now + wait);
+      if (_now < l.next) continue;
+      l.tries++;
+      l.next = _now + wait * (l.tries < 3 ? 1 : 2);
+      if (l.tries == 3) say('Could not connect voice with someone. Still trying.');
+      _callPeer(p);
+    }
   }
 
   /// A description from another member, passed on by the server.
@@ -331,9 +459,9 @@ class TeamVoice {
     if (over || id == null || id != to) return;
     try {
       if ((jsonDecode(data) as Map)['type'] == 'offer') {
+        _lost.remove(from); // the wait starts again
         final l = await _connect(from);
         if (l == null) return;
-        l.peer!.onState = (ok) => _state(from, l, ok);
         final d = await l.peer!.answer(data);
         if (_links[from] == l) await call('POST', 'Voice/$id/Signal', {'to': from, 'data': d});
       } else {
@@ -348,18 +476,47 @@ class TeamVoice {
   void sync(Iterable<String>? list) {
     if (over || id == null) return;
     final now = DateTime.now();
-    if (list == null || (!list.contains(id) && now.difference(_joined).inSeconds > 8)) {
+    if (list == null) {
       leave();
       say('You left the voice chat.');
       return;
     }
+    _members = {...list};
+    if (!_members.contains(id)) {
+      // the server lost our place: it restarted, or could not hear from us for a while
+      if (now.difference(_joined).inSeconds > 8) restart();
+      return;
+    }
     for (final e in [..._links.entries]) {
-      if (list.contains(e.key)) {
+      if (_members.contains(e.key)) {
         e.value.seen = true;
       } else if (e.value.seen || now.difference(e.value.at).inSeconds > 15) {
         _hangUp(e.key);
       }
     }
+    _lost.removeWhere((p, _) => !_members.contains(p));
+  }
+
+  /// Every 0.4 s, but asking the calls for numbers is work: often only while the names are on screen.
+  void _beat() {
+    _beats++;
+    if (over || id == null) return;
+    if (_beats % 5 == 0) _callLost();
+    if (_talking.shown || _beats % 8 == 0) _measure();
+  }
+
+  // what stopped growing, and since when
+  final Map<String, (double, int)> _frozen = {};
+
+  /// True when [v] has not moved for a while although it did before.
+  bool _dead(String what, double? v) {
+    if (v == null || v <= 0) return false;
+    final was = _frozen[what];
+    if (was == null || was.$1 != v) {
+      _frozen[what] = (v, _now);
+      return false;
+    }
+    return _now - was.$2 > 6000;
   }
 
   bool _measuring = false;
@@ -368,14 +525,24 @@ class TeamVoice {
     _measuring = true;
     try {
       final now = <String>{};
+      var dead = false;
       for (final e in [..._links.entries]) {
         final p = e.value.peer;
         if (p == null || !e.value.connected) continue;
-        final (ours, theirs) = await p.levels();
-        if (theirs > 0.02) now.add(e.key);
-        if (ours > 0.02 && !muted && id != null) now.add(id!);
+        final v = await p.levels();
+        if (_links[e.key] != e.value) continue;
+        if (v.theirs > 0.02) now.add(e.key);
+        if (v.ours > 0.02 && !muted && id != null) now.add(id!);
+        final mic = _dead('mic ${e.key}', v.mic), heard = _dead('heard ${e.key}', v.heard);
+        dead = dead || mic || heard;
       }
-      if (!over && !setEquals(now, talking.value)) talking.value = now;
+      if (over || id == null) return;
+      if (dead && _now >= _restartAfter) {
+        restart();
+      } else if (!dead && _now - _restartAfter > 120000) {
+        _restarts = 0;
+      }
+      if (_talking.shown && !setEquals(now, _talking.value)) _talking.value = now;
     } catch (_) {
       // a call that just ended
     } finally {

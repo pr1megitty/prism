@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/jellyfin_api.dart';
 import '../disk_cache.dart';
 import '../screens/player_screen.dart';
+import '../settings.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'watch_team.dart';
@@ -182,6 +183,38 @@ class VoiceBar extends StatelessWidget {
             child: const Text('Leave voice'),
           ),
         ]),
+      if (v != null) const _VoiceVolume(),
+    ]);
+  }
+}
+
+/// How loud the others are. The movie keeps its own volume.
+class _VoiceVolume extends StatefulWidget {
+  const _VoiceVolume();
+  @override
+  State<_VoiceVolume> createState() => _VoiceVolumeState();
+}
+
+class _VoiceVolumeState extends State<_VoiceVolume> {
+  @override
+  Widget build(BuildContext context) {
+    final v = settings.voiceVolume;
+    return Row(children: [
+      Text('Voice volume', style: T.caption),
+      Expanded(
+        child: Slider(
+          value: v,
+          max: 2,
+          divisions: 20,
+          semanticFormatterCallback: (v) => 'Voice volume ${(v * 100).round()}%',
+          onChanged: (v) {
+            setState(() => settings.voiceVolume = v);
+            watchTeam.voice?.volume = v;
+          },
+          onChangeEnd: (_) => settings.save(),
+        ),
+      ),
+      SizedBox(width: 40, child: Text('${(v * 100).round()}%', textAlign: TextAlign.end, style: T.caption)),
     ]);
   }
 }

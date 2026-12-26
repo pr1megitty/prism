@@ -87,7 +87,7 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
   plugin. An accent dot marks an invitation, a new message or a video to join. It opens a page on
   phones and a 440 dialog from 800 px. The join popup sits at the top on phones and bottom right on
   wide windows, never over a video. In the player the same icon opens the chat panel, which
-  also holds the voice buttons (join, mute, leave); there is no separate mic button. Someone talking
+  also holds the voice buttons (join, mute, leave) and the voice volume; there is no separate mic button. Someone talking
   gets an accent ring. The icon turns accent while this device is in voice. Admins find the
   settings under Settings > Admin > Watch Team (stored in the plugin, `lib/team/`).
 - Inner pages use a transparent top bar with a 44 px back button.

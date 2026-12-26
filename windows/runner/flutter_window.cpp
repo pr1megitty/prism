@@ -1,8 +1,49 @@
 #include "flutter_window.h"
 
+#include <audiopolicy.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <mmdeviceapi.h>
+#include <wrl/client.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+// While a microphone is used for a call, Windows turns all other sound down by 80 % (Control Panel >
+// Sound > Communications). In voice chat that would be the movie, so the app's own sound opts out.
+// Returns how many sound streams were changed.
+int KeepMovieLoud() {
+  ComPtr<IMMDeviceEnumerator> devices;
+  ComPtr<IMMDevice> speaker;
+  ComPtr<IAudioSessionManager2> manager;
+  ComPtr<IAudioSessionEnumerator> sessions;
+  int total = 0, changed = 0;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices))) ||
+      FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &speaker)) ||
+      FAILED(speaker->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                               reinterpret_cast<void**>(manager.GetAddressOf()))) ||
+      FAILED(manager->GetSessionEnumerator(&sessions)) || FAILED(sessions->GetCount(&total))) {
+    return 0;
+  }
+  for (int i = 0; i < total; i++) {
+    ComPtr<IAudioSessionControl> session;
+    ComPtr<IAudioSessionControl2> control;
+    DWORD process = 0;
+    if (SUCCEEDED(sessions->GetSession(i, &session)) && SUCCEEDED(session.As(&control)) &&
+        SUCCEEDED(control->GetProcessId(&process)) && process == GetCurrentProcessId() &&
+        SUCCEEDED(control->SetDuckingPreference(TRUE))) {
+      changed++;
+    }
+  }
+  return changed;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +66,16 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<flutter::EncodableValue> device(
+      flutter_controller_->engine()->messenger(), "prism/device",
+      &flutter::StandardMethodCodec::GetInstance());
+  device.SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() == "keepMovieLoud") {
+      result->Success(flutter::EncodableValue(KeepMovieLoud()));
+    } else {
+      result->NotImplemented();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

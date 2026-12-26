@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../api/jellyfin_api.dart';
+import '../settings.dart';
 import 'voice.dart';
 
 /// Someone in a team.
@@ -236,6 +237,7 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
     v = TeamVoice(
       id,
       muted: muted,
+      volume: settings.voiceVolume,
       call: (m, p, [body]) => api.plugin(m, '/WatchTeam/$p', body),
       say: _notes.add,
       changed: () {
@@ -386,6 +388,7 @@ class WatchTeam extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       _socket = s;
+      s.pingInterval = const Duration(seconds: 20); // a line that went dead unnoticed is opened again
       _tries = 0;
       s.listen(_onMessage, onDone: () => _dropped(s), onError: (_) => _dropped(s));
       refresh(); // whatever changed before the socket was up
