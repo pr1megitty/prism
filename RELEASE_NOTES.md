@@ -1,27 +1,23 @@
-## PR1ME 0.19.3
+## PR1ME 0.19.4
 
-### Voice chat
-- **Voice keeps working after a video.** On iPhone, closing a video switched the microphone off until you
-  left and joined again. PR1ME now opens it again by itself.
-- **A lost connection comes back.** After a network break, voice used to give up while still showing you as
-  joined. It now keeps trying, and restarts a microphone or speaker that stopped.
-- **Voice volume:** a slider in the team panel for how loud the others are. The movie keeps its own volume.
-- On Windows, the movie is no longer turned down while you are in voice.
-- Uses far less data while nobody talks.
+### Voice chat on iPhone
+- **The movie keeps its own sound while you are in voice.** PR1ME no longer uses Apple's call sound, which
+  turned the movie down and made the volume buttons change a call.
+- This has not been tried on a real iPhone yet. Please report how it goes.
 
-### Watching together
-- **People in a browser can join when you play in PR1ME.** They get the popup like everyone else. This
-  needs the [Watch Team](https://github.com/pr1megitty/jellyfin-watch-team) plugin 1.3 on your server.
+Nothing else changed in the Windows and Android apps.
 
-### Good to know
-- The iPhone fix has not been tried on a real iPhone yet. Please report how it goes.
+### On your server
+The [Watch Team](https://github.com/pr1megitty/jellyfin-watch-team) plugin 1.3.1 improves watching together
+in browsers and the Jellyfin app: chat for the host on phones, subtitles for viewers, no flicker on pause,
+and a tap hides the controls.
 
 ### Updating on Android
 - From 0.18.0 or later: install over it, nothing is lost.
 - From 0.17.0 or older: uninstall the old version first, one last time.
 
 ### Downloads
-- Windows: `PR1ME-Setup-0.19.3.exe` (installer) or `PR1ME-v0.19.3-windows-x64.zip` (portable)
-- Android: `PR1ME-v0.19.3-android.apk`
-- iPhone and iPad (iOS 15 or later): `PR1ME-v0.19.3-ios-unsigned.ipa`, installed with Sideloadly,
+- Windows: `PR1ME-Setup-0.19.4.exe` (installer) or `PR1ME-v0.19.4-windows-x64.zip` (portable)
+- Android: `PR1ME-v0.19.4-android.apk`
+- iPhone and iPad (iOS 15 or later): `PR1ME-v0.19.4-ios-unsigned.ipa`, installed with Sideloadly,
   AltStore or SideStore

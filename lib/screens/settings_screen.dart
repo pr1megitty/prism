@@ -331,7 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.19.3'),
+              title: Text('PR1ME 0.19.4'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
             ListTile(
