@@ -134,7 +134,8 @@ class RtcVoiceEngine implements VoiceEngine {
     return p;
   }
 
-  void _setVolume(MediaStreamTrack t) => Helper.setVolume(_volume, t).ignore();
+  // even steps for the ear: half the slider sounds about half as loud
+  void _setVolume(MediaStreamTrack t) => Helper.setVolume(_volume < 1 ? _volume * _volume : _volume, t).ignore();
 
   @override
   set volume(double v) {
@@ -171,6 +172,16 @@ class RtcVoiceEngine implements VoiceEngine {
   }
 }
 
+/// How we ask the others to send: next to nothing while they are silent, so the movie gets the
+/// network, and every bit of speech twice ("red"), so a lost packet leaves no gap. The browsers do the same.
+String wantedSound(String sdp) {
+  final dtx = sdp.replaceAll('useinbandfec=1', 'useinbandfec=1;usedtx=1');
+  final red = RegExp(r'^a=rtpmap:(\d+) red/48000', multiLine: true).firstMatch(dtx)?.group(1);
+  if (red == null) return dtx;
+  return dtx.replaceFirstMapped(RegExp(r'^(m=audio \S+ \S+)([ \d]*)', multiLine: true),
+      (m) => '${m[1]} $red${m[2]!.replaceFirst(RegExp(' $red(?= |\$)'), '')}');
+}
+
 class RtcVoicePeer extends VoicePeer {
   final RTCPeerConnection pc;
   final _gathered = Completer<void>();
@@ -196,9 +207,7 @@ class RtcVoicePeer extends VoicePeer {
     await pc.setLocalDescription(d);
     await _gathered.future.timeout(const Duration(milliseconds: 2500), onTimeout: () {});
     final full = await pc.getLocalDescription() ?? d;
-    // asks the others to send next to nothing while they are silent, so the movie gets the network
-    final sdp = full.sdp?.replaceAll('useinbandfec=1', 'useinbandfec=1;usedtx=1');
-    return jsonEncode({'type': full.type, 'sdp': sdp});
+    return jsonEncode({'type': full.type, 'sdp': wantedSound(full.sdp ?? '')});
   }
 
   Future<void> _remote(String data) {

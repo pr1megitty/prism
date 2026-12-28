@@ -338,6 +338,15 @@ void main() {
     });
   });
 
+  test('voice: asks for speech to be sent twice, where the device can', () {
+    const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9\r\na=rtpmap:111 opus/48000/2\r\n'
+        'a=fmtp:111 minptime=10;useinbandfec=1\r\na=rtpmap:63 red/48000/2\r\n';
+    final out = wantedSound(sdp);
+    expect(out, contains('SAVPF 63 111 9\r\n'));
+    expect(out, contains('useinbandfec=1;usedtx=1'));
+    expect(wantedSound(sdp.replaceAll('red/', 'x/')), contains('SAVPF 111 63 9\r\n'));
+  });
+
   testWidgets('voice: its own volume, kept for next time', (t) async {
     await run(t, () async {
       await t.pumpWidget(MaterialApp(builder: (_, c) => TeamPopup(child: c!), home: const TeamScreen()));
