@@ -17,7 +17,7 @@ PR1ME is a player for a Jellyfin server that you choose. The makers of PR1ME run
 - On pages that use Seerr, posters load from TMDB (image.tmdb.org), which sees your internet address like any website you visit.
 - If your server has the Watch Team plugin and you join or run a team, its members see your name, your picture, what you watch with them, when you pause, and what you write in the chat. This goes through your server only.
 - If you join a team's voice chat, PR1ME uses the microphone until you leave it or, on a phone, put the app away. Nothing is recorded. The sound goes encrypted straight to the other members, not through your server, so their devices can see your internet address. To find each other, devices ask a public helper (Cloudflare, unless your server's admin chose another), which sees your internet address but no sound. On some networks the sound passes, still encrypted, through a relay the admin set up.
-- If your server's admin announces a new version, PR1ME shows a popup. The file comes from GitHub, in your browser, only after you press Update. Admins who open the update page in Settings load the list of versions from GitHub.
+- If your server's admin announces a new version, PR1ME shows a popup. The file is downloaded only after you press Update, from the website that hosts PR1ME's downloads. It sees your internet address like any website you visit, and nothing about your account. Admins who open the update page in Settings load the list of versions from there.
 - If you cast to a TV, that TV gets a link to the video on your server. The link contains your sign-in token.
 
 ## Security
@@ -35,4 +35,4 @@ PR1ME is not aimed at children. What can be watched is decided by the owner of t
 
 ## Changes and contact
 
-Changes to this policy appear in this file with a new date. Questions: https://github.com/pr1megitty/prism/issues
+Changes to this policy appear in this file with a new date. Questions: ask the owner of your server.

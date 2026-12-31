@@ -58,7 +58,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _opened = {Pages.home}; // tabs are built on their first visit, not all at launch
   DateTime? _left; // when the app went to the background
   bool _offerUpdate = true; // once each time the app is opened
-  bool _updating = false; // they pressed Update: not again on coming back from the browser
   DateTime? _backAt; // Android: when back was pressed on the main screen
 
   /// Android: the first back press only warns, a second one within 2 s leaves the app.
@@ -103,10 +102,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// The server settings were read, which Home does whenever it opens or reloads.
   Future<void> _update() async {
     final v = updateForMe;
-    if (v == null || !_offerUpdate || _index != Pages.home) return;
+    if (v == null) return clearUpdates();
+    if (!_offerUpdate || _index != Pages.home) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return; // a film or page is open: next time
     _offerUpdate = false;
-    _updating = await showUpdatePopup(context, v);
+    await showUpdatePopup(context, v);
   }
 
   void _onGo() {
@@ -124,10 +124,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final away = _left == null ? Duration.zero : DateTime.now().difference(_left!);
       _left = null;
       // on a computer this is only a switch between windows
-      if (away.inSeconds >= 10 && Platform.isAndroid) {
-        _offerUpdate = !_updating;
-        _updating = false;
-      }
+      if (away.inSeconds >= 10 && Platform.isAndroid) _offerUpdate = true;
       if (away.inSeconds >= 10 && _index == 0 && (ModalRoute.of(context)?.isCurrent ?? true)) {
         libraryChanged.value++;
       }

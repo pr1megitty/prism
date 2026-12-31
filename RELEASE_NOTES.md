@@ -2,7 +2,7 @@
 
 ### Updates
 - **PR1ME can tell you about a new version** (Windows and Android). When the admin of your server announces one,
-  Home shows a popup: Update downloads the right file in your browser, and the GitHub page is always linked.
+  Home shows a popup. Update downloads it inside the app and opens the installer.
 - Admins choose which version people are told about, or none, in Settings > Admin > Update popup. It is off
   until you pick one.
 - This works from 0.20.1 on, so everyone needs to install this version by hand one more time.

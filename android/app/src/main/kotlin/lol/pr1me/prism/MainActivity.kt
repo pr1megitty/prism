@@ -3,17 +3,18 @@ package lol.pr1me.prism
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.Display
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import androidx.media3.common.util.UnstableApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -27,7 +28,7 @@ import kotlin.math.roundToInt
  *   Both only choose among modes with the same resolution, so nothing flickers or rescales.
  *
  * prism/device   - volume and brightness for the swipe gestures in the player
- *   and openUrl, which hands a web address to the browser.
+ *   and installApk, which opens Android's installer for a downloaded update.
  *   Volume is the media volume. Brightness only changes this app's window.
  */
 @UnstableApi
@@ -68,11 +69,17 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(messenger, "prism/device").setMethodCallHandler { call, result ->
             when (call.method) {
-                "openUrl" -> {
+                "cacheDir" -> result.success(cacheDir.path)
+                "installApk" -> {
                     result.success(try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url"))))
+                        val uri = FileProvider.getUriForFile(this, "$packageName.update", File(call.argument<String>("path")!!))
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
                         true
-                    } catch (e: Exception) { // no browser
+                    } catch (e: Exception) {
                         false
                     })
                 }

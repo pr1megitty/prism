@@ -24,8 +24,6 @@ bool isNewer(String a, String b) {
   return false;
 }
 
-String releasePage(String version) => 'https://github.com/$_repo/releases/tag/v$version';
-
 String updateFileName(String version, {required bool android}) =>
     android ? 'PR1ME-v$version-android.apk' : 'PR1ME-Setup-$version.exe';
 
@@ -39,46 +37,116 @@ String? get updateForMe {
   return v != null && (Platform.isWindows || Platform.isAndroid) && isNewer(v, appVersion) ? v : null;
 }
 
-/// Opens a page in the device's own browser. False when that didn't work.
-Future<bool> openInBrowser(String url) async {
+/// Where the update is kept until it is installed. Android only installs from a folder it can share.
+Future<Directory> _updateDir() async {
+  final base = Platform.isAndroid
+      ? (await const MethodChannel('prism/device').invokeMethod<String>('cacheDir'))!
+      : Directory.systemTemp.path;
+  return Directory('$base/pr1me_update');
+}
+
+/// After an update its file is of no more use.
+Future<void> clearUpdates() async {
   try {
-    if (Platform.isWindows) {
-      await Process.start('rundll32', ['url.dll,FileProtocolHandler', url]);
-      return true;
+    final d = await _updateDir();
+    if (await d.exists()) await d.delete(recursive: true);
+  } catch (_) {} // Windows: the installer may still be open. Next time
+}
+
+/// Downloads the update, or returns the one already here. [progress] gets 0 to 1. Stops when
+/// [cancelled] says so.
+Future<File> downloadUpdate(
+  String version, {
+  required void Function(double) progress,
+  required bool Function() cancelled,
+  Directory? into,
+}) async {
+  final dir = into ?? await _updateDir();
+  final name = updateFileName(version, android: Platform.isAndroid);
+  final done = File('${dir.path}/$name');
+  if (await done.exists()) return done;
+  if (await dir.exists()) await dir.delete(recursive: true); // an older or unfinished one
+  await dir.create(recursive: true);
+  final part = File('${done.path}.part');
+  final client = http.Client();
+  final out = part.openWrite();
+  try {
+    final r = await client.send(http.Request('GET', Uri.parse(updateFileUrl(version, android: Platform.isAndroid))));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    final all = r.contentLength ?? 0;
+    var got = 0;
+    await for (final chunk in r.stream.timeout(const Duration(seconds: 30))) {
+      if (cancelled()) throw Exception('cancelled');
+      out.add(chunk);
+      got += chunk.length;
+      if (all > 0) progress(got / all);
+      if (got % (8 << 20) < chunk.length) await out.flush(); // keep it on disk, not in memory
     }
-    return await const MethodChannel('prism/device').invokeMethod<bool>('openUrl', {'url': url}) ?? false;
-  } catch (_) {
-    return false;
+    if (got == 0 || (all > 0 && got != all)) throw Exception('incomplete');
+  } finally {
+    await out.close();
+    client.close();
   }
+  return part.rename(done.path); // only a whole file gets the real name
 }
 
-/// True when the person chose to update.
-Future<bool> showUpdatePopup(BuildContext context, String version) async =>
-    await showDialog<bool>(context: context, builder: (_) => _UpdatePopup(version)) ?? false;
+/// Hands the file to the system's installer. A test replaces it.
+@visibleForTesting
+Future<bool> Function(File file) installUpdate = _install;
 
-class _UpdatePopup extends StatefulWidget {
+Future<bool> _install(File f) async {
+  if (Platform.isWindows) {
+    await Process.start(f.path.replaceAll('/', r'\'), const [], mode: ProcessStartMode.detached);
+    exit(0); // the installer replaces our files, then starts PR1ME again
+  }
+  return await const MethodChannel('prism/device').invokeMethod<bool>('installApk', {'path': f.path}) ?? false;
+}
+
+Future<void> showUpdatePopup(BuildContext context, String version) => showDialog<void>(
+    context: context, barrierDismissible: false, builder: (_) => UpdatePopup(version));
+
+class UpdatePopup extends StatefulWidget {
   final String version;
-  const _UpdatePopup(this.version);
+  final Directory? into; // tests
+  const UpdatePopup(this.version, {super.key, this.into});
   @override
-  State<_UpdatePopup> createState() => _UpdatePopupState();
+  State<UpdatePopup> createState() => _UpdatePopupState();
 }
 
-class _UpdatePopupState extends State<_UpdatePopup> {
-  bool _failed = false;
+class _UpdatePopupState extends State<UpdatePopup> {
+  double? _progress; // null = not downloading
+  bool _ready = false, _failed = false;
 
-  Future<void> _open(String url, {bool update = false}) async {
-    final ok = await openInBrowser(url);
-    if (!mounted) return;
-    if (ok && update) {
-      Navigator.pop(context, true);
-    } else {
-      setState(() => _failed = !ok);
+  Future<void> _update() async {
+    setState(() {
+      _progress = 0;
+      _failed = false;
+    });
+    var shown = 0;
+    try {
+      final f = await downloadUpdate(
+        widget.version,
+        into: widget.into,
+        cancelled: () => !mounted,
+        progress: (p) {
+          if (!mounted || (p * 100).floor() == shown) return;
+          shown = (p * 100).floor();
+          setState(() => _progress = p);
+        },
+      );
+      if (!mounted) return;
+      if (!await installUpdate(f)) throw Exception('no installer');
+      // stays open: whoever leaves the installer can press Install again
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
     }
+    if (mounted) setState(() => _progress = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final page = releasePage(widget.version);
+    final p = _progress;
     return AlertDialog(
       scrollable: true,
       title: const Text('Update available'),
@@ -87,27 +155,30 @@ class _UpdatePopupState extends State<_UpdatePopup> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('PR1ME ${widget.version} is out. You have $appVersion.', style: T.body),
           const SizedBox(height: 8),
-          const Text('Update downloads it in your browser. Open the file to install it over this version.',
+          Text(
+              Platform.isAndroid
+                  ? 'Your phone asks before it installs. If it says PR1ME may not install apps, allow it there.'
+                  : 'PR1ME closes, installs the update and opens again.',
               style: T.body),
-          const SizedBox(height: 16),
-          const Text('Or get it from GitHub:', style: T.caption),
-          InkWell(
-            onTap: () => _open(page),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(page,
-                  style: TextStyle(color: kAccentLight, fontSize: 13, decoration: TextDecoration.underline)),
-            ),
-          ),
-          if (_failed)
-            const Text('No browser opened. Type the address above into one.', style: TextStyle(color: kDanger)),
+          if (p != null) ...[
+            const SizedBox(height: 20),
+            LinearProgressIndicator(value: p),
+            const SizedBox(height: 8),
+            Text('Downloading ${(p * 100).floor()}%', style: T.caption),
+          ],
+          if (_failed) ...[
+            const SizedBox(height: 16),
+            const Text('The update didn’t work. Check your connection and try again.',
+                style: TextStyle(color: kDanger)),
+          ],
         ]),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: Text(p == null ? 'Later' : 'Cancel')),
         FilledButton(
-          onPressed: () => _open(updateFileUrl(widget.version, android: Platform.isAndroid), update: true),
-          child: const Text('Update'),
+          onPressed: p == null ? _update : null,
+          child: Text(_ready ? 'Install' : _failed ? 'Try again' : 'Update'),
         ),
       ],
     );
@@ -118,7 +189,7 @@ class _UpdatePopupState extends State<_UpdatePopup> {
 Future<List<String>> publishedVersions() async {
   final r = await http.get(Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=20'),
       headers: {'Accept': 'application/vnd.github+json'});
-  if (r.statusCode != 200) throw Exception('GitHub replied ${r.statusCode}. Try again later.');
+  if (r.statusCode != 200) throw Exception('The list of versions did not load (HTTP ${r.statusCode})');
   final out = <String>[];
   for (final e in jsonDecode(utf8.decode(r.bodyBytes)) as List) {
     final v = '${e['tag_name']}'.replaceFirst('v', '');
@@ -193,11 +264,11 @@ class _UpdateSettingsScreenState extends State<UpdateSettingsScreen> {
                 padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Text(
                     'Nobody is told about a new version until you pick it here. Versions after 0.20.1 '
-                    'are listed once you publish them on GitHub. People on 0.20.0 or older don’t get the popup.',
+                    'are listed once you publish them. People on 0.20.0 or older don’t get the popup.',
                     style: T.body),
               ),
               _choice(null, 'Off', 'No popup for anyone'),
-              // still shown when GitHub can't be reached
+              // still shown when the list can't be loaded
               if (sent != null && !list.contains(sent)) _choice(sent, 'PR1ME $sent', null),
               for (final v in list) _choice(v, 'PR1ME $v', v == appVersion ? 'The version you have' : null),
               if (snap.hasError)

@@ -96,7 +96,7 @@ void main() {
   });
 
   for (final size in const [Size(780, 360), Size(1400, 900)]) {
-    testWidgets('popup on Home, once per opening, with the GitHub link, ${size.width.round()}', (t) async {
+    testWidgets('popup on Home, once per opening, without a link, ${size.width.round()}', (t) async {
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -112,7 +112,7 @@ void main() {
         libraryChanged.value++; // Home reloads
         await settle(t);
         expect(find.text('Update available'), findsOneWidget);
-        expect(find.text('https://github.com/pr1megitty/prism/releases/tag/v10.0.0'), findsOneWidget);
+        expect(find.textContaining(RegExp('github|http', caseSensitive: false)), findsNothing);
         expect(find.text('Update').hitTestable(), findsOneWidget);
         expect(t.takeException(), isNull);
 
@@ -140,5 +140,50 @@ void main() {
     expect(find.text('Update').hitTestable(), findsOneWidget);
     expect(find.text('Later').hitTestable(), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Update downloads in the app, survives a failure, and installs a whole file', (t) async {
+    final dir = Directory.systemTemp.createTempSync('pr1me_update_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final into = Directory('${dir.path}/u');
+    final real = installUpdate;
+    addTearDown(() => installUpdate = real);
+    final installed = <List<int>>[];
+    installUpdate = (f) async {
+      installed.add(f.readAsBytesSync());
+      return true;
+    };
+    var status = 200, length = 8, asked = 0;
+    final net = MockClient.streaming((r, _) async {
+      asked++;
+      expect(r.url.toString(), updateFileUrl('10.0.0', android: Platform.isAndroid));
+      return http.StreamedResponse(Stream.fromIterable([[1, 2, 3], [4, 5, 6]]), status, contentLength: length);
+    });
+    Future<void> press(String button) async {
+      await t.runAsync(() async {
+        await t.tap(find.text(button));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      });
+      await t.pump();
+    }
+
+    await http.runWithClient(() async {
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: UpdatePopup('10.0.0', into: into))));
+      await press('Update'); // breaks off after 6 of 8 bytes
+      expect(installed, isEmpty);
+      expect(find.textContaining('didn’t work'), findsOneWidget);
+      status = 404;
+      await press('Try again');
+      expect(installed, isEmpty);
+      status = 200;
+      length = 6;
+      await press('Try again');
+      expect(installed, [[1, 2, 3, 4, 5, 6]]);
+      expect(asked, 3);
+      await press('Install'); // they had left the installer: no second download
+      expect(installed.length, 2);
+      expect(asked, 3);
+      expect(t.takeException(), isNull);
+    }, () => net);
   });
 }
