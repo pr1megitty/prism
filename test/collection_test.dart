@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -36,17 +37,25 @@ void main() {
     seerr.cookie = 'c';
   }
 
+  final asked = <int>[];
+  int? refused;
   final client = MockClient((r) async {
     final q = r.url.queryParameters;
     Object body = {'Items': []};
     if (r.url.host == 's') {
+      if (r.method == 'POST') {
+        final id = (jsonDecode(r.body) as Map)['mediaId'] as int;
+        asked.add(id);
+        if (id == refused) return http.Response('{"message": "Movie Quota exceeded."}', 409);
+        return http.Response('{}', 201);
+      }
       body = r.url.path.contains('/collection/')
           ? {
               'id': 9, 'name': 'Star Wars Collection', 'overview': 'Far away.',
               'parts': [
-                {'id': 3, 'title': 'Unannounced', 'releaseDate': ''},
+                {'id': 3, 'title': 'Unannounced', 'releaseDate': '', if (asked.contains(3)) 'mediaInfo': {'status': 2}},
                 {'id': 2, 'title': 'Empire', 'releaseDate': '1980-05-20', 'mediaInfo': {'status': 5}},
-                {'id': 1, 'title': 'Star Wars', 'releaseDate': '1977-05-25'},
+                {'id': 1, 'title': 'Star Wars', 'releaseDate': '1977-05-25', if (asked.contains(1) && refused != 1) 'mediaInfo': {'status': 2}},
               ], //
             }
           : {
@@ -146,9 +155,68 @@ void main() {
       expect([for (final c in t.widgetList<SeerrCard>(find.descendant(
               of: find.byType(SeerrCollectionScreen), matching: find.byType(SeerrCard)))) c.item.title],
           ['Star Wars', 'Empire', 'Unannounced']);
+
+      // the whole collection at once: what is on the server is left out, one refusal stops nothing
+      refused = 1;
+      await t.tap(find.text('Request the other 2'));
+      await t.pumpAndSettle();
+      expect(asked, isEmpty, reason: 'asks first');
+      await t.tap(find.text('Request'));
+      await t.pumpAndSettle();
+      expect(asked, [1, 3]);
+      expect(find.text('Requested 1 of 2. Movie Quota exceeded.'), findsOneWidget);
+      refused = null;
+      asked.remove(1);
+      await t.tap(find.text('Request the other 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Request'));
+      await t.pumpAndSettle();
+      expect(asked, [3, 1]);
+      expect(find.textContaining('Request the other'), findsNothing); // nothing left to ask for
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 25));
     }, () => client);
+  });
+
+  testWidgets('a scrolled row stays off the menu beside it', (t) async {
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    const menu = Color(0xFF00FF00), card = Color(0xFFFF0000);
+    final shot = GlobalKey();
+    await t.pumpWidget(MaterialApp(
+      home: RepaintBoundary(
+        key: shot,
+        child: Row(children: [
+          Container(width: 200, color: menu),
+          Expanded(
+            // a page too short to scroll doesn't clip its rows
+            child: ListView(children: [
+              SideRow(
+                title: 'Row',
+                itemCount: 30,
+                itemBuilder: (_, __) => Container(width: 130, color: card),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ));
+    await t.drag(find.byType(SideRow), const Offset(-300, 0));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      final img = await (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+      final px = (await img.toByteData())!;
+      final y = t.getCenter(find.byType(SideRow)).dy.round();
+      var red = 0;
+      for (var x = 0; x < img.width; x++) {
+        final isRed = px.getUint8((y * img.width + x) * 4) == 255;
+        if (x < 200) expect(isRed, isFalse, reason: 'card drawn over the menu at $x');
+        if (isRed) red++;
+      }
+      expect(red, greaterThan(500));
+      img.dispose();
+    });
   });
 }

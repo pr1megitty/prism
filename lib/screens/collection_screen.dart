@@ -297,7 +297,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 }
 
-/// A collection found on Seerr: each film can be requested, or opened when it is on the server.
+/// A collection found on Seerr: request all of it or single films, or open what is on the server.
 class SeerrCollectionScreen extends StatefulWidget {
   final SeerrItem item;
   const SeerrCollectionScreen({super.key, required this.item});
@@ -307,6 +307,59 @@ class SeerrCollectionScreen extends StatefulWidget {
 
 class _SeerrCollectionScreenState extends State<SeerrCollectionScreen> {
   late var _f = seerr.collection(widget.item.id);
+  bool _busy = false; // requesting the whole collection
+
+  @override
+  void initState() {
+    super.initState();
+    seerrChanged.addListener(_reload); // a film was requested: its badge changes
+  }
+
+  @override
+  void dispose() {
+    seerrChanged.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    if (_busy) return;
+    setState(() {
+      _f = seerr.collection(widget.item.id);
+    });
+  }
+
+  /// Not on the server, not asked for yet and not blocked by the admin.
+  static bool _missing(SeerrItem p) => !const {2, 3, 5, 6}.contains(p.status);
+
+  Future<void> _requestAll(String name, List<SeerrItem> films) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Request the collection?',
+      message: 'This requests ${_count(films.length)} from $name.',
+      confirm: 'Request',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    var done = 0;
+    Object? error;
+    // one at a time, so Seerr counts each against the person's request limit
+    for (final f in films) {
+      if (!mounted || !seerr.connected) break;
+      try {
+        await seerr.request('movie', f.id);
+        done++;
+      } catch (e) {
+        error = e;
+      }
+    }
+    if (!mounted) return;
+    _busy = false;
+    _reload();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(error == null
+            ? 'Requested ${_count(done)}'
+            : 'Requested $done of ${films.length}. ${'$error'.replaceFirst('Exception: ', '')}')));
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
@@ -315,6 +368,7 @@ class _SeerrCollectionScreenState extends State<SeerrCollectionScreen> {
           final it = snap.data?.about ?? widget.item;
           final parts = snap.data?.parts ?? const <SeerrItem>[];
           final span = yearSpan(parts.map((p) => p.year)), have = parts.where((p) => p.status == 5).length;
+          final missing = parts.where(_missing).toList();
           return _CollectionPage(
             name: it.title,
             overview: it.overview,
@@ -325,6 +379,18 @@ class _SeerrCollectionScreenState extends State<SeerrCollectionScreen> {
               if (span != null) _fact(span),
               if (parts.isNotEmpty) _fact('$have of ${parts.length} on your server'),
             ],
+            buttons: missing.isEmpty && !_busy
+                ? null
+                : FilledButton.icon(
+                    onPressed: _busy ? null : () => _requestAll(it.title, missing),
+                    icon: const Icon(Icons.add),
+                    label: Text(_busy
+                        ? 'Requesting…'
+                        : missing.length == parts.length
+                            ? 'Request collection'
+                            : 'Request the other ${missing.length}'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(170, 48)),
+                  ),
             count: parts.length,
             card: (i, w) => SeerrCard(item: parts[i], width: w),
             instead: snap.hasError
@@ -332,7 +398,7 @@ class _SeerrCollectionScreenState extends State<SeerrCollectionScreen> {
                     icon: Icons.cloud_off_rounded,
                     title: 'This didn’t load',
                     message: friendlyError(snap.error!),
-                    onAction: () => setState(() => _f = seerr.collection(widget.item.id)))
+                    onAction: _reload)
                 : !snap.hasData
                     ? const Center(child: CircularProgressIndicator())
                     : null,

@@ -39,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     _again?.cancel();
-    serverConfig.load();
+    serverConfig.load(force: true); // the app can stay open for days: see what the admin changed
     try {
       final v = await api.views();
       if (!mounted) return;

@@ -87,6 +87,9 @@ class ServerConfig {
   /// default uses the computer one.
   SubStyle? subDefault, subDefaultPhone;
   HeroConfig hero = const HeroConfig();
+
+  /// The release people on older versions are told about, picked by the admin (see update.dart).
+  String? updateVersion;
   bool loaded = false;
   Future<void>? _loading;
 
@@ -109,7 +112,7 @@ class ServerConfig {
   }
 
   Future<void> _load() async {
-    final r = await api.readServerJsons(['subs', 'subsPhone', 'hero']);
+    final r = await api.readServerJsons(['subs', 'subsPhone', 'hero', 'update']);
     if (r == null) {
       _loading = null; // try again next time
       return;
@@ -123,6 +126,13 @@ class ServerConfig {
     subDefault = r['subs'] != null ? SubStyle.fromJson(r['subs']!) : null;
     subDefaultPhone = r['subsPhone'] != null ? SubStyle.fromJson(r['subsPhone']!) : null;
     hero = r['hero'] != null ? HeroConfig.fromJson(r['hero']!) : const HeroConfig();
+    updateVersion = r['update']?['version'] as String?;
+  }
+
+  Future<void> saveUpdate(String? version) async {
+    await api.writeServerJson('update', version == null ? null : {'version': version});
+    updateVersion = version;
+    serverConfigChanged.value++;
   }
 
   Future<void> saveHero(HeroConfig? c) async {

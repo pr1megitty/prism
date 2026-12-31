@@ -1,30 +1,28 @@
-## PR1ME 0.20.0
+## PR1ME 0.20.1
 
-### Search and collections
-- **Search results go sideways**, one row for each kind, so everything is in reach without a long scroll. With a
-  mouse, arrows show while there is more.
-- **Seerr collections show up in search.** Open one to see every film in it and request what is missing.
-- **Collections have their own page**: picture, years, length, genres, how much you have watched and a
-  description. Play goes on with the film you are in the middle of, or the next unwatched one.
-- **Collections are always in release order.** The sort and filter buttons inside a collection are gone.
+### Updates
+- **PR1ME can tell you about a new version** (Windows and Android). When the admin of your server announces one,
+  Home shows a popup: Update downloads the right file in your browser, and the GitHub page is always linked.
+- Admins choose which version people are told about, or none, in Settings > Admin > Update popup. It is off
+  until you pick one.
+- This works from 0.20.1 on, so everyone needs to install this version by hand one more time.
 
-### Fixed in the player
-- **Leaving a video while it still loads no longer loses your place.**
-- **A lost connection says so and goes on by itself** at the same spot, instead of loading forever. If the
-  video still does not load, there is a Try again button.
-- A dropped connection on Windows could count as the end of the video, and a series could move on to the next
-  episode. The iPhone app uses the same player.
-- **Subtitle files next to a video** (.srt, .ass) are in the subtitle menu, and your preferred language turns on
-  by itself.
+### Collections on Seerr
+- **Request a whole collection at once.** Open it from Search and press Request collection. Films you already
+  have, or that were already requested, are left out.
+- A film's badge updates as soon as you request it.
 
-Tested on Windows and an Android emulator, not yet on an iPhone. Please report how it goes.
+### Fixed
+- Rows of posters no longer slide over the side menu.
+
+Tested on an Android emulator. On Windows only with automated tests, and not yet on an iPhone.
 
 ### Updating on Android
 - From 0.18.0 or later: install over it, nothing is lost.
 - From 0.17.0 or older: uninstall the old version first, one last time.
 
 ### Downloads
-- Windows: `PR1ME-Setup-0.20.0.exe` (installer) or `PR1ME-v0.20.0-windows-x64.zip` (portable)
-- Android: `PR1ME-v0.20.0-android.apk`
-- iPhone and iPad (iOS 15 or later): `PR1ME-v0.20.0-ios-unsigned.ipa`, installed with Sideloadly,
+- Windows: `PR1ME-Setup-0.20.1.exe` (installer) or `PR1ME-v0.20.1-windows-x64.zip` (portable)
+- Android: `PR1ME-v0.20.1-android.apk`
+- iPhone and iPad (iOS 15 or later): `PR1ME-v0.20.1-ios-unsigned.ipa`, installed with Sideloadly,
   AltStore or SideStore

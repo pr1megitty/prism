@@ -6,6 +6,7 @@ import '../settings.dart';
 import '../team/watch_team.dart';
 import '../theme.dart';
 import '../theme_sync.dart';
+import '../update.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/prime_intro.dart';
 import 'history_screen.dart';
@@ -19,6 +20,9 @@ import 'subtitle_settings_screen.dart';
 import 'team_settings_screen.dart';
 import 'theme_editor_screen.dart';
 import '../seerr/seerr_widgets.dart';
+
+/// The same as in pubspec.yaml (a test compares them).
+const appVersion = '0.20.1';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -312,6 +316,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     MaterialPageRoute(
                         builder: (_) => const SubtitleSettingsScreen(adminDefault: true))),
               ),
+              ListTile(
+                leading: const Icon(Icons.system_update_alt_rounded),
+                title: const Text('Update popup'),
+                subtitle: Text(serverConfig.updateVersion == null
+                    ? 'Off. Pick a version to tell people about'
+                    : 'Telling people about ${serverConfig.updateVersion}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => const UpdateSettingsScreen()));
+                  if (mounted) setState(() {});
+                },
+              ),
               if (watchTeam.installed)
                 ListTile(
                   leading: const Icon(Icons.groups_outlined),
@@ -331,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           _section('About', [
             const ListTile(
-              title: Text('PR1ME 0.20.0'),
+              title: Text('PR1ME $appVersion'),
               subtitle: Text('Direct play only. PR1ME never asks your server to transcode.'),
             ),
             ListTile(

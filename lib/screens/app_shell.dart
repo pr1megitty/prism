@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../api/jellyfin_api.dart';
 import '../seerr/seerr_client.dart';
+import '../server_config.dart';
 import '../team/team_widgets.dart';
 import '../team/watch_team.dart';
 import '../theme.dart';
+import '../update.dart';
 import '../widgets/media_widgets.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
@@ -55,6 +57,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   final _opened = {Pages.home}; // tabs are built on their first visit, not all at launch
   DateTime? _left; // when the app went to the background
+  bool _offerUpdate = true; // once each time the app is opened
+  bool _updating = false; // they pressed Update: not again on coming back from the browser
   DateTime? _backAt; // Android: when back was pressed on the main screen
 
   /// Android: the first back press only warns, a second one within 2 s leaves the app.
@@ -78,6 +82,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     shellGo.addListener(_onGo);
     watchTeam.start();
     libraryChanged.addListener(_lookForTeams);
+    serverConfigChanged.addListener(_update);
     seerr.syncServerConfig(); // Search shows Seerr results before the Requests tab was ever opened
   }
 
@@ -86,12 +91,22 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     shellGo.removeListener(_onGo);
     libraryChanged.removeListener(_lookForTeams);
+    serverConfigChanged.removeListener(_update);
     super.dispose();
   }
 
   /// The plugin may be new on the server, or the first try failed: ask when Home reloads.
   void _lookForTeams() {
     if (!watchTeam.available) watchTeam.refresh();
+  }
+
+  /// The server settings were read, which Home does whenever it opens or reloads.
+  Future<void> _update() async {
+    final v = updateForMe;
+    if (v == null || !_offerUpdate || _index != Pages.home) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return; // a film or page is open: next time
+    _offerUpdate = false;
+    _updating = await showUpdatePopup(context, v);
   }
 
   void _onGo() {
@@ -108,6 +123,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       final away = _left == null ? Duration.zero : DateTime.now().difference(_left!);
       _left = null;
+      // on a computer this is only a switch between windows
+      if (away.inSeconds >= 10 && Platform.isAndroid) {
+        _offerUpdate = !_updating;
+        _updating = false;
+      }
       if (away.inSeconds >= 10 && _index == 0 && (ModalRoute.of(context)?.isCurrent ?? true)) {
         libraryChanged.value++;
       }

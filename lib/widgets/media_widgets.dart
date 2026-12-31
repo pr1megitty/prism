@@ -395,12 +395,11 @@ class _SideRowState extends State<SideRow> {
             onExit: (_) => setState(() => _hover = false),
             child: SizedBox(
               height: rowHeight(context, wide: widget.wide),
-              child: Stack(clipBehavior: Clip.none, children: [
+              child: Stack(children: [
                 ListView.separated(
                   controller: _sc,
                   // vertical room so the 1.03 focus scale and outline aren't clipped
                   padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
-                  clipBehavior: Clip.none,
                   scrollDirection: Axis.horizontal,
                   itemCount: widget.itemCount,
                   separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -552,7 +551,6 @@ class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
           child: ListView.separated(
             // vertical room so the 1.03 focus scale and outline aren't clipped
             padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
-            clipBehavior: Clip.none,
             scrollDirection: Axis.horizontal,
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(width: 12),

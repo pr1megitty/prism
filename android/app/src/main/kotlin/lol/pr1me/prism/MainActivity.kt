@@ -1,7 +1,9 @@
 package lol.pr1me.prism
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.Display
@@ -25,6 +27,7 @@ import kotlin.math.roundToInt
  *   Both only choose among modes with the same resolution, so nothing flickers or rescales.
  *
  * prism/device   - volume and brightness for the swipe gestures in the player
+ *   and openUrl, which hands a web address to the browser.
  *   Volume is the media volume. Brightness only changes this app's window.
  */
 @UnstableApi
@@ -65,6 +68,14 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(messenger, "prism/device").setMethodCallHandler { call, result ->
             when (call.method) {
+                "openUrl" -> {
+                    result.success(try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url"))))
+                        true
+                    } catch (e: Exception) { // no browser
+                        false
+                    })
+                }
                 "getVolume" -> {
                     val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

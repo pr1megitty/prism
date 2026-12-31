@@ -99,6 +99,8 @@ title can be requested.
   also holds the voice buttons (join, mute, leave) and the voice volume; there is no separate mic button. Someone talking
   gets an accent ring. The icon turns accent while this device is in voice. Admins find the
   settings under Settings > Admin > Watch Team (stored in the plugin, `lib/team/`).
+- **Update popup:** a dialog on Home (Windows and Android), once each time the app is opened, only for the version the
+  admin picked under Settings > Admin > Update popup (`lib/update.dart`). The GitHub address is always in it.
 - Inner pages use a transparent top bar with a 44 px back button.
 
 ## Buttons, dialogs, sheets
