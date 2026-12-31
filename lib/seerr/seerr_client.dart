@@ -24,6 +24,9 @@ class SeerrItem {
   /// Season number -> status (2 pending, 3 processing, 4 partly, 5 available). Missing = not requested.
   final Map<int, int> seasonStatus;
 
+  /// The collection a film belongs to. Only [SeerrClient.details] knows it.
+  final SeerrItem? partOf;
+
   SeerrItem({
     required this.id,
     required this.mediaType,
@@ -36,6 +39,7 @@ class SeerrItem {
     this.status = 0,
     this.seasons = const [],
     this.seasonStatus = const {},
+    this.partOf,
   });
 
   factory SeerrItem.fromJson(Map<String, dynamic> j, {String? type}) {
@@ -66,6 +70,9 @@ class SeerrItem {
       jellyfinMediaId: info?['jellyfinMediaId']?.toString(),
       seasons: seasons,
       seasonStatus: seasonStatus,
+      partOf: j['collection'] is Map
+          ? SeerrItem.fromJson(Map<String, dynamic>.from(j['collection'] as Map), type: 'collection')
+          : null,
     );
   }
 
@@ -302,6 +309,24 @@ class SeerrClient {
   Future<List<SeerrItem>> popularShows() => _list('/discover/tv?page=1', type: 'tv');
   Future<List<SeerrItem>> search(String q) =>
       _list('/search?query=${Uri.encodeComponent(q)}&page=1');
+
+  /// Search results with each collection after its first film. Seerr's search doesn't list them,
+  /// but every film says which one it belongs to.
+  Future<List<SeerrItem>> withCollections(List<SeerrItem> found) async {
+    final sets = await Future.wait([
+      for (final x in found)
+        x.mediaType == 'movie'
+            ? details('movie', x.id).then<SeerrItem?>((d) => d.partOf).catchError((_) => null)
+            : Future<SeerrItem?>.value(),
+    ]);
+    final seen = {for (final x in found) if (x.isCollection) x.id};
+    return [
+      for (final (i, x) in found.indexed) ...[
+        x,
+        if (sets[i] != null && seen.add(sets[i]!.id)) sets[i]!,
+      ],
+    ];
+  }
 
   /// A film collection and its films, oldest first.
   Future<({SeerrItem about, List<SeerrItem> parts})> collection(int id) async {

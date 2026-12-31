@@ -22,7 +22,7 @@ import 'theme_editor_screen.dart';
 import '../seerr/seerr_widgets.dart';
 
 /// The same as in pubspec.yaml (a test compares them).
-const appVersion = '0.20.1';
+const appVersion = '0.20.2';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});

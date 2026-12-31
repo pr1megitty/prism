@@ -106,10 +106,11 @@ class _SearchScreenState extends State<SearchScreen> {
       if (wanted != null) {
         final found = await wanted;
         if (!mounted || my != _seq) return;
-        setState(() => _seerr = [
-              for (final x in found)
-                if (x.status != 5) x,
-            ].take(18).toList());
+        List<SeerrItem> missing(List<SeerrItem> l) => [for (final x in l) if (x.status != 5) x];
+        setState(() => _seerr = missing(found));
+        final all = await seerr.withCollections(found);
+        if (!mounted || my != _seq) return;
+        setState(() => _seerr = missing(all));
       } else if (_seerr.isNotEmpty) {
         setState(() => _seerr = const []);
       }

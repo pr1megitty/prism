@@ -96,6 +96,9 @@ class _RequestsScreenState extends State<RequestsScreen> {
       final r = await seerr.search(q);
       if (!mounted || my != _seq) return;
       setState(() => _results = r);
+      final all = await seerr.withCollections(r);
+      if (!mounted || my != _seq) return;
+      setState(() => _results = all);
     } catch (e) {
       if (!mounted || my != _seq) return;
       setState(() => _searchError = '$e'.replaceFirst('Exception: ', ''));

@@ -49,7 +49,10 @@ void main() {
         if (id == refused) return http.Response('{"message": "Movie Quota exceeded."}', 409);
         return http.Response('{}', 201);
       }
-      body = r.url.path.contains('/collection/')
+      body = r.url.path.contains('/movie/')
+          // as the real Seerr answers
+          ? {'id': 1, 'title': 'Star Wars', 'collection': {'id': 9, 'name': 'Star Wars Collection', 'posterPath': '/p.jpg'}}
+          : r.url.path.contains('/collection/')
           ? {
               'id': 9, 'name': 'Star Wars Collection', 'overview': 'Far away.',
               'parts': [
@@ -61,7 +64,7 @@ void main() {
           : {
               'results': [
                 {'id': 1, 'mediaType': 'movie', 'title': 'Star Wars', 'releaseDate': '1977-05-25'},
-                {'id': 9, 'mediaType': 'collection', 'title': 'Star Wars Collection'},
+                {'id': 2, 'mediaType': 'movie', 'title': 'Empire', 'mediaInfo': {'status': 5}},
                 {'id': 7, 'mediaType': 'person', 'name': 'Someone'},
                 for (var i = 20; i < 40; i++) {'id': i, 'mediaType': 'tv', 'name': 'Show $i'},
               ],
@@ -148,6 +151,9 @@ void main() {
       expect(find.text('Movie 0'), findsNothing);
       await mouse.removePointer();
 
+      // the real Seerr's search has no collections: it comes from the films, once, after the first
+      final seerrRow = [for (final c in t.widgetList<SeerrCard>(find.byType(SeerrCard))) c.item.title];
+      expect(seerrRow.take(3), ['Star Wars', 'Star Wars Collection', 'Show 20']);
       await t.tap(find.text('Star Wars Collection'));
       await t.pumpAndSettle();
       expect(find.byType(SeerrCollectionScreen), findsOneWidget);
