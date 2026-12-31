@@ -12,7 +12,7 @@ final ValueNotifier<int> seerrChanged = ValueNotifier<int>(0);
 /// A movie or show from Seerr (TMDB data plus what Seerr knows about it).
 class SeerrItem {
   final int id; // TMDB id
-  final String mediaType; // 'movie' or 'tv'
+  final String mediaType; // 'movie', 'tv' or 'collection'
   final String title;
   final String? overview, posterPath, backdropPath, jellyfinMediaId;
   final int? year;
@@ -68,6 +68,9 @@ class SeerrItem {
       seasonStatus: seasonStatus,
     );
   }
+
+  bool get isCollection => mediaType == 'collection';
+  String get typeLabel => switch (mediaType) { 'tv' => 'Series', 'collection' => 'Collection', _ => 'Movie' };
 
   String? poster({int w = 342}) =>
       posterPath == null ? null : 'https://image.tmdb.org/t/p/w$w$posterPath';
@@ -288,7 +291,7 @@ class SeerrClient {
     for (final e in res) {
       if (e is! Map) continue;
       final mt = '${e['mediaType'] ?? type}';
-      if (mt != 'movie' && mt != 'tv') continue;
+      if (mt != 'movie' && mt != 'tv' && mt != 'collection') continue; // the rest is people
       out.add(SeerrItem.fromJson(Map<String, dynamic>.from(e), type: mt));
     }
     return out;
@@ -299,6 +302,24 @@ class SeerrClient {
   Future<List<SeerrItem>> popularShows() => _list('/discover/tv?page=1', type: 'tv');
   Future<List<SeerrItem>> search(String q) =>
       _list('/search?query=${Uri.encodeComponent(q)}&page=1');
+
+  /// A film collection and its films, oldest first.
+  Future<({SeerrItem about, List<SeerrItem> parts})> collection(int id) async {
+    final j = Map<String, dynamic>.from(await _get('/collection/$id') as Map);
+    final films = [
+      for (final e in (j['parts'] as List?) ?? const [])
+        if (e is Map) e,
+    ]..sort((a, b) => _released(a).compareTo(_released(b)));
+    return (
+      about: SeerrItem.fromJson(j, type: 'collection'),
+      parts: [for (final e in films) SeerrItem.fromJson(Map<String, dynamic>.from(e), type: 'movie')],
+    );
+  }
+
+  static String _released(Map e) {
+    final d = '${e['releaseDate'] ?? ''}';
+    return d.isEmpty ? '9999' : d; // not announced yet: last
+  }
 
   Future<SeerrItem> details(String type, int id, {bool fresh = false}) {
     final key = '$type$id';

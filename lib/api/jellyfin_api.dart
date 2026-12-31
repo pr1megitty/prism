@@ -96,6 +96,18 @@ class TrickplayInfo {
 }
 
 /// One playable version of a title (a movie can have a 4K and a 1080p file).
+/// Blu-ray and DVD subtitles are pictures, not text. Only mpv can draw them.
+bool isPictureSub(String? codec) => const {
+      'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle', //
+    }.contains((codec ?? '').toLowerCase());
+
+/// The subtitles a person can pick: first those inside the file, in its own order, as mpv numbers
+/// them, then the text files next to it (.srt, .ass...), which come through the server.
+List<StreamInfo> subtitleChoices(List<StreamInfo> streams) {
+  final subs = streams.where((s) => s.type == 'Subtitle');
+  return [...subs.where((s) => !s.isExternal), ...subs.where((s) => s.isExternal && !isPictureSub(s.codec))];
+}
+
 class MediaSourceInfo {
   final String id;
   final String? name, container, videoCodec;
@@ -534,6 +546,19 @@ class JellyfinApi {
         'Fields': 'Overview',
       }, keep));
 
+  /// What is in a collection, always oldest release first. The server puts titles without a date
+  /// first, so the order is made here.
+  Future<List<Item>> collectionItems(String id) async => byRelease(_items(await _get(
+      '/Users/$userId/Items', {'ParentId': id, 'Fields': 'Overview,Genres,ChildCount'})));
+
+  static List<Item> byRelease(List<Item> l) {
+    DateTime date(Item i) => i.premiereDate ?? DateTime.utc(i.year ?? 9999);
+    return [...l]..sort((a, b) {
+        final d = date(a).compareTo(date(b));
+        return d != 0 ? d : a.name.compareTo(b.name);
+      });
+  }
+
   /// Library browsing with sort, filter, genre and starting-letter ('#' = not a letter).
   Future<({List<Item> items, int total})> browse({
     String? parentId,
@@ -647,6 +672,16 @@ class JellyfinApi {
           .toList();
     } catch (_) {
       return [];
+    }
+  }
+
+  /// Does the server answer? Quick, and never throws.
+  Future<bool> reachable() async {
+    try {
+      final r = await http.get(Uri.parse('$server/System/Info/Public')).timeout(const Duration(seconds: 5));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 

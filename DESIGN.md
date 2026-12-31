@@ -68,6 +68,15 @@ multiplies on top. Layout is not scaled a second time. No text below 11 px.
 - Watched: 18 px dark disc with a check, top right. A collection shows how many titles it holds in
   the same dark badge, right of the check. In progress: 3 px accent bar inset 6 px.
 - Row header: section style on the left. Desktop row arrows sit at the row edges.
+- Search: one sideways row per kind (Movies, Series, Collections, Episodes, Discover on Seerr), with the
+  number of results beside the title.
+
+## Collections
+
+The title page's header (backdrop, poster, facts, genres, buttons) with every title below it in a
+grid, always oldest release first; there is no sort menu. Play starts the title you are in the
+middle of, else the first unwatched one. A collection found on Seerr has the same page, where each
+title can be requested.
 
 ## Navigation
 
@@ -125,6 +134,8 @@ No continuous shimmer.
 - Seek bar: 4 px track (6 px while hovered or dragged), played in the accent, buffered 38 % white,
   14 px white thumb. Trickplay frame 4 radius, timecode in tabular figures.
 - Panels: surface 1 at 97 %, 16 radius.
+- Lost connection: a small card in the middle of the picture (surface 1 at 97 %) says so while the player
+  waits for the server and goes on by itself. Only when that fails does it offer Try again.
 - Phone gestures unchanged: brightness on the left, volume on the right. The HUD is a slim vertical
   bar on that edge.
 

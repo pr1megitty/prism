@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
-import '../disk_cache.dart';
 import '../search_history.dart';
 import '../seerr/seerr_client.dart';
 import '../seerr/seerr_widgets.dart';
@@ -28,7 +27,7 @@ class _SearchScreenState extends State<SearchScreen> {
   List<SeerrItem> _seerr = const [];
   bool _loading = false;
   String? _error;
-  int _seq = 0;
+  int _seq = 0, _shown = 0;
 
   @override
   void initState() {
@@ -94,6 +93,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ]);
       if (!mounted || my != _seq) return;
       setState(() {
+        _shown = my;
         _results = all[0];
         _episodes = all[1];
         _error = null;
@@ -108,7 +108,7 @@ class _SearchScreenState extends State<SearchScreen> {
         if (!mounted || my != _seq) return;
         setState(() => _seerr = [
               for (final x in found)
-                if (x.status != 5 && (x.mediaType == 'movie' || x.mediaType == 'tv')) x,
+                if (x.status != 5) x,
             ].take(18).toList());
       } else if (_seerr.isNotEmpty) {
         setState(() => _seerr = const []);
@@ -121,36 +121,14 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  Widget _header(String title, int count) => Padding(
-        padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(title, style: T.section),
-            const SizedBox(width: 8),
-            Text('$count', style: T.caption.copyWith(fontSize: 14)),
-          ],
-        ),
+  Widget _row(String title, List<Item> items, {bool wide = false}) => SideRow(
+        key: ValueKey('$title$_shown'), // a new search starts at the first card again
+        title: title,
+        count: items.length,
+        wide: wide,
+        itemCount: items.length,
+        itemBuilder: (_, i) => PosterCard(item: items[i], width: posterWidth(context), showType: !wide),
       );
-
-  List<Widget> _section(String title, List<Item> items) {
-    if (items.isEmpty) return const [];
-    return [
-      SliverToBoxAdapter(child: _header(title, items.length)),
-      SliverPadding(
-        padding: EdgeInsets.symmetric(horizontal: gutter(context)),
-        sliver: SliverGrid(
-          gridDelegate: posterGrid(context),
-          delegate: SliverChildBuilderDelegate(
-            (_, i) => LayoutBuilder(
-                builder: (_, c) => PosterCard(item: items[i], width: c.maxWidth, showType: true)),
-            childCount: items.length,
-          ),
-        ),
-      ),
-    ];
-  }
 
   Widget _recent() => ListView(
         children: [
@@ -203,70 +181,21 @@ class _SearchScreenState extends State<SearchScreen> {
       return EmptyState(
           icon: Icons.search_off_rounded, title: 'No results', message: 'Nothing matches “${_c.text.trim()}”.');
     }
-    return CustomScrollView(
-      slivers: [
-        ..._section('Movies', movies),
-        ..._section('Series', series),
-        ..._section('Collections', sets),
-        if (_episodes.isNotEmpty) ...[
-          SliverToBoxAdapter(child: _header('Episodes', _episodes.length)),
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (_, i) {
-                final e = _episodes[i];
-                return ListTile(
-                  contentPadding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 4),
-                  onTap: () => openItem(context, e),
-                  leading: SizedBox(
-                    width: 130,
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(kRadiusArt),
-                        child: e.hasPrimary
-                            ? serverImage(api.imageUrl(e.id, h: 240), fit: BoxFit.cover)
-                            : Container(color: Colors.white10),
-                      ),
-                    ),
-                  ),
-                  title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(e.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                );
-              },
-              childCount: _episodes.length,
-            ),
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 40),
+      children: [
+        if (movies.isNotEmpty) _row('Movies', movies),
+        if (series.isNotEmpty) _row('Series', series),
+        if (sets.isNotEmpty) _row('Collections', sets),
+        if (_episodes.isNotEmpty) _row('Episodes', _episodes, wide: true),
+        if (_seerr.isNotEmpty)
+          SideRow(
+            key: ValueKey('Seerr$_shown'),
+            title: 'Discover on Seerr',
+            note: r.isEmpty && _episodes.isEmpty ? 'Not in your library yet. Tap a title to request it.' : null,
+            itemCount: _seerr.length,
+            itemBuilder: (_, i) => SeerrCard(item: _seerr[i], width: posterWidth(context)),
           ),
-        ],
-        if (_seerr.isNotEmpty) ...[
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Discover on Seerr', style: T.section),
-                  if (r.isEmpty && _episodes.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('Not in your library yet. Tap a title to request it.',
-                          style: TextStyle(color: kText3, fontSize: 13)),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter(context), 10, gutter(context), 0),
-            sliver: SliverGrid(
-              gridDelegate: posterGrid(context),
-              delegate: SliverChildBuilderDelegate(
-                (_, i) => LayoutBuilder(builder: (_, c) => SeerrCard(item: _seerr[i], width: c.maxWidth)),
-                childCount: _seerr.length,
-              ),
-            ),
-          ),
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 40)),
       ],
     );
   }
@@ -282,6 +211,8 @@ class _SearchScreenState extends State<SearchScreen> {
               controller: _c,
               onChanged: _onChanged,
               onSubmitted: _search,
+              // or the keyboard comes back up on returning from a result
+              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: seerr.connected ? 'Search your library and Seerr' : 'Search your library',

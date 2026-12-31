@@ -30,7 +30,7 @@ import '../widgets/media_widgets.dart';
 
 class _TrackPlan {
   final int? audio; // position among the file's audio tracks, or null for automatic
-  final int? sub; // position among its embedded text subtitles, or null
+  final int? sub; // position among its [subtitleChoices], or null
   final bool subOff;
   const _TrackPlan(this.audio, this.sub, this.subOff);
 }
@@ -118,7 +118,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   bool _userSeeked = false;
   String? _defaultHwdec;
 
-  int get _ticks => pos.inMicroseconds * 10;
+  /// Where this video is. While it still loads the player says 0:00, and passing that on would
+  /// wipe the place the person had reached.
+  Duration get _place => _openId == _item.id ? pos : _openStart;
+  int get _ticks => _place.inMicroseconds * 10;
+  bool _started = false; // the server was told that this video plays
+
+  void _tellProgress(bool paused) {
+    if (_started) api.reportProgress(_item.id, _ticks, paused);
+  }
+
+  void _tellStop() {
+    if (_started) api.reportStop(_item.id, _ticks);
+    _started = false;
+  }
 
   String _clean(String s) => s.replaceAll(RegExp(r'ApiKey=[^&\s"]+'), 'ApiKey=***');
 
@@ -148,12 +161,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     _report = Timer.periodic(const Duration(seconds: 10),
-        (_) => api.reportProgress(_item.id, _ticks, !playing));
+        (_) => _tellProgress(!playing));
     _diagT = Timer.periodic(const Duration(seconds: 3), (_) {
       if (showDiag && playing) _probe();
       _dropCheck();
     });
-    _freezeT = Timer.periodic(const Duration(seconds: 2), (_) => _freezeCheck());
+    _freezeT = Timer.periodic(const Duration(seconds: 2), (_) {
+      _freezeCheck();
+      _stallCheck();
+    });
     WidgetsBinding.instance.addObserver(this);
     if (isPhone) {
       deviceControls.volume().then((v) => _vol = v);
@@ -193,7 +209,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }),
       e.playing.listen((v) {
         setState(() => playing = v);
-        api.reportProgress(_item.id, _ticks, !v);
+        _tellProgress(!v);
         _scheduleHide();
         _share();
       }),
@@ -223,17 +239,150 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _onEngineError(String err) {
     _note('ERROR: $err');
     final e = _eng;
-    if (e != null && e.kind == 'exo' && settings.androidEngine == 'auto' && _forceMpvFor != _item.id) {
+    if (e == null) return;
+    if (e.kind == 'mpv') {
+      // mpv also reports what it gets over by itself; this one is final when nothing was loaded
+      if (e.durationNow == Duration.zero && err.startsWith('Failed to open')) _lost();
+      return;
+    }
+    if (_connectionError(err)) {
+      _lost();
+    } else if (_mayUseMpv) {
       _fallBackToMpv('ExoPlayer error');
+    } else {
+      _giveUp();
     }
   }
 
+  bool get _mayUseMpv =>
+      _eng?.kind == 'exo' && settings.androidEngine == 'auto' && _forceMpvFor != _item.id;
+
+  /// The network or the server, not the file: another player would not help.
+  static bool _connectionError(Object e) => e is TimeoutException || '$e'.contains('ERROR_CODE_IO_');
+
+  // ------------------------------------------------------------------ lost connection
+
+  /// Shown over the video when it can't go on. [retry]: nothing more is tried without the person.
+  ({String title, String text, bool retry})? _problem;
+  int _tries = 0; // reopened since it last really played, while the server did answer
+  int _openSeq = 0; // a newer open, or a lost connection, makes older ones stop
+  bool _openPlay = true; // play once open, or stay paused
+  bool _reconnecting = false;
+  Duration? _earlyEnd; // the video ended here, long before its end
+  int _stuck = -1; // checks (2 s each) without anything loaded, -1 while it plays
+  Duration _stuckAt = Duration.zero; // how far it was loaded then
+  bool _checking = false;
+
+  /// Waits for the server and goes on at the same place.
+  Future<void> _lost() async {
+    if (!mounted || _reconnecting) return;
+    _reconnecting = true;
+    _openStart = _place;
+    if (_openId == _item.id) _openPlay = playing || _earlyEnd != null;
+    _openId = null;
+    final my = ++_openSeq;
+    _note('connection lost at $_openStart');
+    setState(() {
+      playing = false;
+      _problem = (title: 'Connection lost', text: 'Waiting for your server…', retry: false);
+    });
+    while (!await api.reachable()) {
+      if (!mounted || my != _openSeq) return;
+      _tries = 0; // the server was away: what failed so far says nothing about the video
+      await Future.delayed(const Duration(seconds: 3));
+    }
+    if (_tries > 0) await Future.delayed(Duration(seconds: _tries));
+    if (!mounted || my != _openSeq) return;
+    if (++_tries <= 2) {
+      _open(_openStart, play: _openPlay);
+    } else if (_mayUseMpv) {
+      _tries = 0;
+      _fallBackToMpv('it does not load in ExoPlayer');
+    } else {
+      _giveUp();
+    }
+  }
+
+  void _giveUp() {
+    if (!mounted) return;
+    _reconnecting = false;
+    _openStart = _place;
+    _openId = null;
+    _openSeq++;
+    setState(() {
+      playing = false;
+      _problem = (
+        title: 'This video didn’t load',
+        text: 'Your server answers, but the video can’t be played right now.',
+        retry: true,
+      );
+    });
+  }
+
+  void _tryAgain() {
+    _tries = 0;
+    setState(() => _problem = null);
+    _open(_openStart);
+  }
+
+  /// Every 2 s: loading that gets nowhere. A slow connection still loads a little at a time and is
+  /// left alone, as starting over would only make it slower.
+  Future<void> _stallCheck() async {
+    if (_checking || _problem != null || _cast.active || _openId != _item.id) return;
+    if (!playing || !(buffering || dur == Duration.zero)) {
+      _stuck = -1;
+      if (playing && pos > _openStart + const Duration(seconds: 3)) _tries = 0; // it really plays
+      return;
+    }
+    if (_stuck < 0 || buffered != _stuckAt) {
+      _stuck = 0;
+      _stuckAt = buffered;
+      return;
+    }
+    final my = _openSeq;
+    if (++_stuck < 6) return;
+    _checking = true;
+    final there = _stuck < 15 && await api.reachable();
+    _checking = false;
+    if (there || !mounted || my != _openSeq || !buffering && dur > Duration.zero || buffered != _stuckAt) return;
+    _stuck = -1;
+    _lost();
+  }
+
+  Widget _problemCard(({String title, String text, bool retry}) p) => Center(
+        child: SingleChildScrollView(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 340),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: kSurface.withValues(alpha: 0.97),
+              borderRadius: BorderRadius.circular(kRadius),
+              border: Border.all(color: kLine),
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              p.retry
+                  ? const Icon(Icons.error_outline_rounded, size: 28, color: kText2)
+                  : const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(height: 14),
+              Text(p.title, textAlign: TextAlign.center, style: T.section),
+              const SizedBox(height: 6),
+              Text(p.text, textAlign: TextAlign.center, style: T.body.copyWith(fontSize: 14)),
+              const SizedBox(height: 16),
+              Wrap(spacing: 12, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                OutlinedButton(onPressed: _leave, child: const Text('Close')),
+                if (p.retry) FilledButton(onPressed: _tryAgain, child: const Text('Try again')),
+              ]),
+            ]),
+          ),
+        ),
+      );
+
   void _fallBackToMpv(String why) {
+    if (!mounted) return;
     _forceMpvFor = _item.id;
     _note('switching to mpv: $why');
     _showToast('Using the compatible player');
-    // if the first engine failed before it reached the resume point, start where it was asked to
-    _open(pos > Duration.zero ? pos : _openStart);
+    _open(_place, play: _openId == _item.id ? playing : _openPlay);
   }
 
   static const _exoVideo = {'h264', 'hevc', 'vp9', 'av1'};
@@ -259,8 +408,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     // a remembered picture subtitle means mpv plays the file (ExoPlayer can't draw it)
     if (plan.sub != null) {
-      final subs = f.streams.where((s) => s.type == 'Subtitle' && !s.isExternal).toList();
-      if (plan.sub! < subs.length && _imageSub(subs[plan.sub!].codec)) return false;
+      final subs = subtitleChoices(f.streams);
+      if (plan.sub! < subs.length && isPictureSub(subs[plan.sub!].codec)) return false;
     }
     final v = f.streams.where((s) => s.type == 'Video');
     if (v.isNotEmpty) {
@@ -284,7 +433,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (_android) _hwVideo ??= await ExoEngine.hardwareVideo();
     final wantExo = _exoCapable(f, plan);
     final cur = _eng;
-    if (cur != null && (cur.kind == 'exo') == wantExo) return cur;
+    if (cur != null && ((cur.kind == 'exo') == wantExo || cur == PlayerScreen.testEngine)) return cur;
     if (cur != null) {
       for (final s in _subs) {
         s.cancel();
@@ -293,7 +442,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _eng = null;
       await cur.dispose();
     }
-    final e = PlayerScreen.testEngine ?? (wantExo
+    final PlayEngine e = PlayerScreen.testEngine ?? (wantExo
         ? ExoEngine()
         : MpvEngine(
             // phones have little memory to spare
@@ -301,7 +450,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             hardware: settings.hardwareDecoding,
           ));
     _eng = e;
-    if (e is ExoEngine) e.subtitleLoader = (ord) => _loadSubtitle(e, ord);
+    if (e is CueSubtitles) e.subtitleLoader = (ord) => _loadSubtitle(e, ord);
     _attach(e);
     _note('engine: ${e.kind}');
     if (mounted) setState(() {});
@@ -312,7 +461,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      api.reportProgress(_item.id, _ticks, true);
+      _tellProgress(true);
       _away = true; // following a team must not start it again behind the lock screen
       if (playing) _eng?.pause();
       if (Platform.isIOS) deviceControls.resetBrightness(); // system-wide there, unlike Android
@@ -374,7 +523,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     for (final s in _subs) {
       s.cancel();
     }
-    api.reportStop(_item.id, _ticks);
+    _tellStop();
     if (_fullscreen) windowManager.setFullScreen(false);
     displayMatcher.restore();
     final voice = watchTeam.voice;
@@ -642,11 +791,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Duration _openStart = Duration.zero;
 
-  Future<void> _open(Duration start) async {
+  Future<void> _open(Duration start, {bool play = true}) async {
     _openStart = start;
+    _openPlay = play;
     _openId = null;
+    _stuck = -1;
+    _reconnecting = false;
+    final my = ++_openSeq;
     _shareId = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${math.Random().nextInt(1 << 32).toRadixString(36)}';
     final it = _item;
+    bool stale() => !mounted || my != _openSeq;
+    if (_tries == 0) _problem = null; // while reconnecting it stays until the video is back
+    buffering = true;
     _note('opening ${it.name}');
 
     // 1. Full details first: streams, chapters, seek thumbnails, versions.
@@ -655,7 +811,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       try {
         full = await api.item(it.id).timeout(const Duration(seconds: 6));
       } catch (_) {}
-      if (!mounted || _item.id != it.id) return;
+      if (stale()) return;
       if (full == null || full.streams.isEmpty) {
         // too slow, or the server has not looked into the file yet: play now, ask again meanwhile
         _detailsLater(it);
@@ -678,12 +834,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _note(note);
       }
     }
-    if (!mounted || _item.id != it.id) return;
+    if (stale()) return;
 
     // 3. Which audio and subtitle to start with, and which engine plays the file.
     final plan = await _planTracks(f);
     final e = await _useEngine(f, plan);
-    if (!mounted || _item.id != it.id) return;
+    if (stale()) return;
     if (e.kind == 'mpv') await _applyMpvSettings(f, plan);
 
     // 4. Open paused, jump to where you left off, then play.
@@ -697,6 +853,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         start: start,
         bitrate: src?.bitrate,
       );
+      if (stale()) return;
       if (e is ExoEngine) {
         // the details may have come while the file was opening (see _detailsLater)
         final now = _full ?? f;
@@ -708,14 +865,25 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       if (start > Duration.zero && !e.opensAtStart) {
         await _waitForDuration(e);
+        if (stale()) return;
+        // until it gets there mpv still reports the beginning
+        _seekTarget = start;
+        _seekT?.cancel();
+        _seekT = Timer(const Duration(milliseconds: 1500), () => _seekTarget = null);
         await e.seek(start);
       }
       _quiet(6);
-      await e.play();
+      if (stale()) return;
+      play && !_away ? await e.play() : await e.pause();
     } catch (err) {
+      if (stale()) return;
       _note('open failed: $err');
-      if (e.kind == 'exo' && settings.androidEngine == 'auto' && _forceMpvFor != it.id) {
+      if (_connectionError(err)) {
+        _lost();
+      } else if (_mayUseMpv) {
         _fallBackToMpv('ExoPlayer could not open it');
+      } else {
+        _giveUp();
       }
       return;
     }
@@ -723,10 +891,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (pos < start) pos = start; // the engine has not said so yet, but a team must not hear 0:00
     _posAt = DateTime.now();
     _openId = it.id;
+    if (_problem != null) setState(() => _problem = null);
+    if (e is MpvEngine) _startFileSub(e, _full ?? f, plan);
     watchTeam.voice?.keepMic();
     _share();
     if (start > const Duration(seconds: 10)) _resumeGuard(start);
-    api.reportStart(it.id, start.inMicroseconds * 10);
+    if (!_started) api.reportStart(it.id, start.inMicroseconds * 10);
+    _started = true;
     Future.delayed(const Duration(seconds: 3), _probe);
     _scheduleHide();
   }
@@ -755,14 +926,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _provideExoTracks(e, f);
         // the remembered or preferred subtitle, unless one was picked by hand by now
         if (e.subtitleId == 'no') await _startSubtitle(e, f, await _planTracks(f));
+      } else if (e is MpvEngine && e.subtitleId == 'auto') {
+        await _startFileSub(e, f, await _planTracks(f));
       }
       return;
     }
   }
 
   Future<void> _switchTo(Item it, {Duration? at}) async {
-    api.reportStop(_item.id, _ticks);
+    _tellStop();
     _seekTarget = null; // it belongs to the old video
+    _tries = 0;
+    _earlyEnd = null;
     setState(() {
       _item = it;
       _full = null;
@@ -784,7 +959,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _switchSource(String id) async {
     if (_source?.id == id) return;
-    final resume = pos;
+    final resume = _place;
     _chosenSourceId = id;
     setState(() => _panel = null);
     await _open(resume);
@@ -820,6 +995,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Item? _nextEpisode() => episodeAfter(_episodes ?? const [], _item.id);
 
   void _onCompleted() {
+    // mpv also says "finished" when the connection drops. Twice at the same place is a real end.
+    if (_eng?.kind == 'mpv' &&
+        dur - pos > const Duration(seconds: 30) &&
+        (_earlyEnd == null || (pos - _earlyEnd!).abs() > const Duration(seconds: 5))) {
+      _earlyEnd = pos;
+      _lost();
+      return;
+    }
     if (_member) return; // the owner decides what comes next
     final n = _nextEpisode();
     if (n != null) {
@@ -932,7 +1115,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Future<_TrackPlan> _planTracks(Item f) async {
     await trackMemory.load();
     final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
-    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final subStreams = subtitleChoices(f.streams);
     final sameFile = f.type != 'Episode';
 
     int? audio;
@@ -1055,11 +1238,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       await _prop(p, 'slang', settings.subLang);
     }
     final aid = plan.audio != null ? '${plan.audio! + 1}' : 'auto';
-    final sid = plan.subOff ? 'no' : (plan.sub != null ? '${plan.sub! + 1}' : 'auto');
+    final subs = subtitleChoices(f.streams);
+    final inFile = plan.sub != null && !(plan.sub! < subs.length && subs[plan.sub!].isExternal);
+    final sid = inFile ? '${plan.sub! + 1}' : (plan.subOff || plan.sub != null ? 'no' : 'auto');
     await _prop(p, 'aid', aid);
     await _prop(p, 'sid', sid);
-    final subs = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
-    final picture = plan.sub != null && plan.sub! < subs.length && _imageSub(subs[plan.sub!].codec);
+    final picture = plan.sub != null && plan.sub! < subs.length && isPictureSub(subs[plan.sub!].codec);
     // mpv draws picture subtitles itself; text stays in the app's own subtitle style
     await _prop(p, 'sub-visibility', picture ? 'yes' : 'no');
     _note('tracks: audio=$aid subtitle=$sid${picture ? ' (picture)' : ''}');
@@ -1085,7 +1269,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   void _provideExoTracks(ExoEngine e, Item f) {
     final audioStreams = f.streams.where((x) => x.type == 'Audio').toList();
-    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final subStreams = subtitleChoices(f.streams);
     e.provideTracks(
       audio: [
         for (var i = 0; i < audioStreams.length; i++)
@@ -1098,52 +1282,75 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     );
   }
 
+  /// The first subtitle in the preferred language among those that pass [where].
+  int? _wantedSub(List<StreamInfo> subs, bool Function(StreamInfo) where) {
+    final want = settings.subLang.toLowerCase();
+    if (want.isEmpty || want == 'off') return null;
+    final i = subs.indexWhere((x) {
+      final l = (x.language ?? '').toLowerCase();
+      return l.isNotEmpty && (l == want || l.startsWith(want) || want.startsWith(l)) && where(x);
+    });
+    return i < 0 ? null : i;
+  }
+
+  /// mpv picks among the subtitles inside the video by itself. One in a file next to it is turned
+  /// on here: the remembered one, or the preferred language when the video itself has none in it.
+  Future<void> _startFileSub(MpvEngine e, Item f, _TrackPlan plan) async {
+    final subs = subtitleChoices(f.streams);
+    var ord = plan.sub;
+    if (ord == null && !plan.subOff && _wantedSub(subs, (x) => !x.isExternal) == null) {
+      ord = _wantedSub(subs, (x) => x.isExternal);
+    }
+    if (ord == null || ord >= subs.length || !subs[ord].isExternal) return;
+    try {
+      await e.setSubtitleTrack(SubtitleTrack(MpvEngine.fileSubId(ord), null, null));
+    } catch (err) {
+      _note('subtitle failed: $err');
+    }
+  }
+
+  /// What the menu lists. mpv only knows the subtitles inside the video.
+  Tracks get _menuTracks {
+    if (_eng is! MpvEngine) return tracks;
+    final subs = subtitleChoices(_full?.streams ?? const []);
+    return Tracks(video: tracks.video, audio: tracks.audio, subtitle: [
+      ...tracks.subtitle,
+      for (var i = 0; i < subs.length; i++)
+        if (subs[i].isExternal) SubtitleTrack(MpvEngine.fileSubId(i), subs[i].title, subs[i].language),
+    ]);
+  }
+
   /// Turns on the remembered subtitle, or the first in the preferred language.
   Future<void> _startSubtitle(ExoEngine e, Item f, _TrackPlan plan) async {
-    final subStreams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final subStreams = subtitleChoices(f.streams);
     int? sub = plan.sub;
-    if (sub == null && !plan.subOff && settings.subLang.isNotEmpty && settings.subLang != 'off') {
-      final want = settings.subLang.toLowerCase();
-      for (var i = 0; i < subStreams.length; i++) {
-        final l = (subStreams[i].language ?? '').toLowerCase();
-        if (l.isNotEmpty && (l == want || l.startsWith(want) || want.startsWith(l)) && !_imageSub(subStreams[i].codec)) {
-          sub = i;
-          break;
-        }
-      }
-    }
-    if (sub != null && _imageSub(subStreams[sub].codec)) sub = null; // ExoPlayer can't draw pictures
+    if (sub == null && !plan.subOff) sub = _wantedSub(subStreams, (x) => !isPictureSub(x.codec));
+    if (sub != null && isPictureSub(subStreams[sub].codec)) sub = null; // ExoPlayer can't draw pictures
     if (sub != null) await e.setSubtitleTrack(SubtitleTrack('$sub', null, null));
     _note('tracks: audio=${e.audioId} subtitle=${sub ?? 'off'}');
   }
 
-  /// Downloads a text subtitle from the server and hands it to ExoPlayer's overlay.
-  Future<void> _loadSubtitle(ExoEngine e, int? ord) async {
+  /// Downloads a text subtitle from the server and hands it to the engine's overlay.
+  Future<void> _loadSubtitle(PlayEngine engine, int? ord) async {
+    final e = engine as CueSubtitles;
     if (ord == null) {
       e.setCues(null);
       return;
     }
     final f = _full ?? _item;
-    final streams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final streams = subtitleChoices(f.streams);
     if (ord < 0 || ord >= streams.length) return;
     final s = streams[ord];
-    if (_imageSub(s.codec)) {
+    if (isPictureSub(s.codec)) {
       e.setCues(null); // picture subtitles are handled by switching to mpv, see _chooseSubtitle
       return;
     }
     final url = api.subtitleUrl(f.id, _source?.id ?? f.id, s.index);
     final cues = await fetchSubtitleCues(url);
-    if (_eng == e) e.setCues(cues);
+    // another one may have been picked while this one came
+    final now = engine.subtitleId;
+    if (_eng == engine && (now == '$ord' || now == MpvEngine.fileSubId(ord))) e.setCues(cues);
   }
-
-  /// Blu-ray and DVD subtitles are pictures, not text. Only mpv can draw them.
-  static bool _imageSub(String? c) => const {
-        'hdmv_pgs_subtitle',
-        'pgssub',
-        'dvd_subtitle',
-        'dvdsub',
-        'dvb_subtitle',
-      }.contains((c ?? '').toLowerCase());
 
   /// The person picked a subtitle in the menu. Text subtitles work in either engine. Picture
   /// subtitles (PGS) need mpv, so on Android the file continues in mpv from the same spot.
@@ -1151,12 +1358,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final e = _eng;
     if (e == null) return;
     final f = _full ?? _item;
-    final streams = f.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
-    int? ord;
+    final streams = subtitleChoices(f.streams);
+    int? ord = MpvEngine.fileSubOrd(t.id);
     final n = int.tryParse(t.id);
     if (n != null) ord = e.kind == 'exo' ? n : n - 1; // mpv numbers from 1
     final stream = (ord != null && ord >= 0 && ord < streams.length) ? streams[ord] : null;
-    final picture = stream != null && _imageSub(stream.codec);
+    final picture = stream != null && isPictureSub(stream.codec);
 
     if (e is ExoEngine && picture) {
       if (settings.androidEngine == 'exo') {
@@ -1166,12 +1373,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _onSubtitlePicked(ord);
       _forceMpvFor = _item.id;
       _showToast('Switching player to show picture subtitles');
-      _open(pos);
+      _open(_place);
       return;
     }
     // the server may first have to take the text out of the file: say the tap was heard
-    if (e is ExoEngine && stream != null) _showToast('Loading subtitles');
-    await e.setSubtitleTrack(t);
+    if (stream != null && (e is ExoEngine || stream.isExternal)) _showToast('Loading subtitles');
+    try {
+      await e.setSubtitleTrack(t);
+    } catch (err) {
+      _note('subtitle failed: $err');
+      if (mounted) _showToast('The subtitles did not load');
+    }
     if (e.kind == 'mpv') {
       await _prop(e.mpv as dynamic, 'sub-visibility', picture ? 'yes' : 'no');
     }
@@ -1194,7 +1406,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       trackMemory.rememberSubtitle(it, TrackPick.subtitlesOff);
       return;
     }
-    final streams = it.streams.where((x) => x.type == 'Subtitle' && !x.isExternal).toList();
+    final streams = subtitleChoices(it.streams);
     final pick = ord < streams.length
         ? TrackPick.fromStream(streams[ord], ord)
         : _pickFromPlayer(ord, false);
@@ -1295,10 +1507,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _setDelay(String prop, double v) async {
     final e = _eng;
-    if (e is ExoEngine) {
-      if (prop == 'sub-delay') e.setSubtitleDelay(v);
-      return; // ExoPlayer has no sound delay setting
-    }
+    if (e case final CueSubtitles c when prop == 'sub-delay') c.setSubtitleDelay(v);
+    if (e is ExoEngine) return; // ExoPlayer has no sound delay setting
     if (e != null) await _prop(e.mpv as dynamic, prop, v.toStringAsFixed(2));
   }
 
@@ -1820,7 +2030,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _topBar(),
-                _centerControls(),
+                if (_problem == null) _centerControls(), // the message is in the same place
                 MouseRegion(
                   onEnter: (_) {
                     _overBar = true;
@@ -1922,7 +2132,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           currentSubtitleId: _eng?.subtitleId ?? 'auto',
           onSetAudio: (t) => _eng?.setAudioTrack(t),
           onSetSubtitle: _chooseSubtitle,
-          tracks: tracks,
+          tracks: _menuTracks,
           streams: _full?.streams ?? const [],
           style: settings.subStyle,
           onStyle: (s) async {
@@ -2155,7 +2365,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       Center(
                         child: IgnorePointer(child: _pill('Waiting for ${_shownTeam!.owner.name}…')),
                       )
-                    else if (buffering)
+                    else if (buffering && _problem == null)
                       const Center(
                         child: CircularProgressIndicator(),
                       ),
@@ -2174,6 +2384,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 layoutBuilder: (now, old) => Stack(fit: StackFit.expand, children: [...old, if (now != null) now]),
                 child: !showControls ? const SizedBox.shrink(key: ValueKey(false)) : _controls(),
               ),
+              if (_problem case final p?) _problemCard(p),
               Positioned(
                 right: 0,
                 bottom: showControls ? (compact ? 64 : 92) : (compact ? 16 : 28),

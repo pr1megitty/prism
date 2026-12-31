@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
+import '../screens/collection_screen.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import 'seerr_client.dart';
@@ -67,7 +68,10 @@ class _SeerrCardState extends State<SeerrCard> {
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => showSeerrDetail(context, it),
+          onTap: () => it.isCollection
+              ? Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => SeerrCollectionScreen(item: it)))
+              : showSeerrDetail(context, it),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -110,7 +114,7 @@ class _SeerrCardState extends State<SeerrCard> {
                   overflow: TextOverflow.ellipsis,
                   style: T.label),
               Text(
-                [if (it.year != null) '${it.year}', it.mediaType == 'tv' ? 'Series' : 'Movie']
+                [if (it.year != null) '${it.year}', it.typeLabel]
                     .join('  ·  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -136,105 +140,22 @@ class SeerrRow extends StatefulWidget {
 
 class _SeerrRowState extends State<SeerrRow> {
   late final Future<List<SeerrItem>> _f = widget.loader();
-  final ScrollController _sc = ScrollController();
-  bool _hover = false;
 
   @override
-  void dispose() {
-    _sc.dispose();
-    super.dispose();
-  }
-
-  void _scrollBy(double dir) {
-    if (!_sc.hasClients) return;
-    _sc.animateTo(
-      (_sc.offset + _sc.position.viewportDimension * 0.8 * dir)
-          .clamp(0.0, _sc.position.maxScrollExtent),
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
-    );
-  }
-
-  Widget _title() => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 6),
-        child: Text(widget.title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) => FutureBuilder<List<SeerrItem>>(
+        future: _f,
+        builder: (context, snap) {
+          final items = snap.data ?? const <SeerrItem>[];
+          final done = snap.connectionState == ConnectionState.done;
+          if (done && !snap.hasError && items.isEmpty) return const SizedBox.shrink();
+          return SideRow(
+            title: widget.title,
+            note: snap.hasError ? friendlyError(snap.error!) : null,
+            itemCount: items.length,
+            itemBuilder: (_, i) => SeerrCard(item: items[i], width: posterWidth(context)),
+          );
+        },
       );
-
-  Widget _arrow(bool left) => Positioned(
-        top: 0,
-        bottom: 0,
-        left: left ? 6 : null,
-        right: left ? null : 6,
-        child: Center(
-          child: AnimatedOpacity(
-            opacity: _hover ? 1 : 0,
-            duration: const Duration(milliseconds: 150),
-            child: IgnorePointer(
-              ignoring: !_hover,
-              child: IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: Colors.black87),
-                onPressed: () => _scrollBy(left ? -1 : 1),
-                icon: Icon(left ? Icons.chevron_left : Icons.chevron_right),
-              ),
-            ),
-          ),
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<SeerrItem>>(
-      future: _f,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _title(),
-            const SizedBox(height: 270),
-          ]);
-        }
-        if (snap.hasError) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _title(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Text('${snap.error}'.replaceFirst('Exception: ', ''),
-                  style: const TextStyle(color: kText3)),
-            ),
-          ]);
-        }
-        final items = snap.data ?? const <SeerrItem>[];
-        if (items.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _title(),
-            MouseRegion(
-              onEnter: (_) => setState(() => _hover = true),
-              onExit: (_) => setState(() => _hover = false),
-              child: SizedBox(
-                height: 270,
-                child: Stack(
-                  children: [
-                    ListView.separated(
-                      controller: _sc,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 12),
-                      itemBuilder: (_, i) => SeerrCard(item: items[i]),
-                    ),
-                    _arrow(true),
-                    _arrow(false),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }
 
 /// Details of a Seerr title, with a Request button (or Play when it is already in the library).

@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
-import '../disk_cache.dart';
 import 'series_screen.dart';
 import '../player/labels.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
+import '../widgets/title_header.dart';
 import 'player_screen.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -102,18 +101,6 @@ class _DetailScreenState extends State<DetailScreen> {
     return null;
   }
 
-  Widget _chip(String text, {bool outlined = false, Color? color}) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-        decoration: BoxDecoration(
-          color: outlined ? null : Colors.white12,
-          border: outlined ? Border.all(color: kText3) : null,
-          borderRadius: BorderRadius.circular(outlined ? 3 : 20),
-        ),
-        child: Text(text,
-            style: TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w600, color: color ?? kText2)),
-      );
-
   Widget _meta() {
     final video = item.streams.where((s) => s.type == 'Video').toList();
     final res = video.isEmpty ? '' : resolutionLabel(video.first.width, video.first.height);
@@ -127,7 +114,7 @@ class _DetailScreenState extends State<DetailScreen> {
       children: [
         if (item.year != null)
           Text('${item.year}', style: const TextStyle(color: kText2, fontSize: 15)),
-        if (item.officialRating != null) _chip(item.officialRating!, outlined: true),
+        if (item.officialRating != null) metaChip(item.officialRating!, outlined: true),
         if (item.runtimeTicks != null)
           Text(fmtRuntime(item.runtime), style: const TextStyle(color: kText2, fontSize: 15)),
         if (item.runtimeTicks != null && item.runtime > item.resumePosition)
@@ -139,8 +126,8 @@ class _DetailScreenState extends State<DetailScreen> {
             Text(item.communityRating!.toStringAsFixed(1),
                 style: const TextStyle(color: kText2, fontSize: 15)),
           ]),
-        if (res.isNotEmpty) _chip(res),
-        if (hdr) _chip(video.first.videoRange!),
+        if (res.isNotEmpty) metaChip(res),
+        if (hdr) metaChip(video.first.videoRange!),
       ],
     );
   }
@@ -223,7 +210,7 @@ class _DetailScreenState extends State<DetailScreen> {
         _meta(),
         if (item.genres.isNotEmpty) ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [for (final g in item.genres.take(5)) _chip(g)]),
+          Wrap(spacing: 8, runSpacing: 8, children: [for (final g in item.genres.take(5)) metaChip(g)]),
         ],
         const SizedBox(height: 20),
         _buttons(),
@@ -241,85 +228,10 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  Widget _posterBlock() {
-    final isEp = item.type == 'Episode';
-    final w = isEp ? 320.0 : 210.0;
-    return Container(
-      width: w,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(kRadiusArt),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 28, offset: Offset(0, 12))],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(kRadiusArt),
-        child: AspectRatio(
-          aspectRatio: isEp ? 16 / 9 : 2 / 3,
-          child: item.hasPrimary
-              ? serverImage(api.imageUrl(item.id, h: 600),
-                  fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: kSurface))
-              : Container(color: kSurface),
-        ),
-      ),
-    );
-  }
-
-  Widget _header(Size size, bool wide) {
-    final h = wide ? math.max(480.0, math.min(size.height * 0.66, 600.0)) : size.width * 9 / 16;
-    final url = _backdropUrl();
-    return SizedBox(
-      height: h,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Container(color: kSurface),
-          if (url != null)
-            serverImage(url,
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, -0.35),
-                errorBuilder: (_, __, ___) => const SizedBox()),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [kBg.withAlpha(wide ? 235 : 60), kBg.withAlpha(wide ? 130 : 0), Colors.transparent],
-                stops: const [0, 0.55, 1],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Colors.black38, Colors.transparent, kBg],
-                stops: [0, 0.4, 1],
-              ),
-            ),
-          ),
-          if (wide)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(56, 0, 56, 30),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _posterBlock(),
-                  const SizedBox(width: 36),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: _info(wide: true),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget _posterBlock() => TitlePoster(
+        url: item.hasPrimary ? api.imageUrl(item.id, h: 600) : null,
+        wide: item.type == 'Episode',
+      );
 
   Widget _sectionTitle(String t, double pad) => Padding(
         padding: EdgeInsets.fromLTRB(pad, 28, pad, 12),
@@ -458,7 +370,7 @@ class _DetailScreenState extends State<DetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _header(size, wide),
+            TitleHeader(backdrop: _backdropUrl(), poster: _posterBlock(), info: wide ? _info(wide: true) : null),
             if (!wide)
               Padding(
                 padding: EdgeInsets.fromLTRB(pad, 4, pad, 0),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../api/jellyfin_api.dart';
 import '../disk_cache.dart';
+import '../screens/collection_screen.dart';
 import '../screens/detail_screen.dart';
 import '../screens/list_screen.dart';
 import '../screens/player_screen.dart';
@@ -41,7 +42,9 @@ void openItem(BuildContext context, Item item) {
           ? DetailScreen(item: item)
           : (item.type == 'Series' || item.type == 'Season')
               ? SeriesScreen(item: item)
-              : ListScreen(parent: item),
+              : item.type == 'BoxSet'
+                  ? CollectionScreen(item: item)
+                  : ListScreen(parent: item),
     ),
   ).then((_) => libraryChanged.value++);
 }
@@ -51,6 +54,7 @@ class PosterCard extends StatefulWidget {
   final double width;
   final VoidCallback? onLongPress;
   final bool showType; // show "2002 · Movie" under the title
+  final String? caption; // the line under the title, when the usual one doesn't fit the page
   final bool forceWide; // 16:9 even for a movie (its backdrop), so a mixed row stays one height
   final bool playDirect; // Continue watching: a tap resumes playback instead of opening Details
   const PosterCard({
@@ -60,6 +64,7 @@ class PosterCard extends StatefulWidget {
     this.width = 130,
     this.onLongPress,
     this.showType = false,
+    this.caption,
     this.forceWide = false,
   });
 
@@ -94,11 +99,11 @@ class _PosterCardState extends State<PosterCard> {
     final left = item.progress != null && item.runtime > Duration.zero
         ? item.runtime - item.resumePosition
         : null;
-    final second = widget.showType
+    final second = widget.caption ?? (widget.showType
         ? [if (item.year != null) '${item.year}', item.typeLabel].join(' · ')
         : left != null && left > const Duration(minutes: 1)
             ? ['${fmtRuntime(left)} left', if (item.subtitle.isNotEmpty) item.subtitle].join(' · ')
-            : item.subtitle;
+            : item.subtitle);
     return SizedBox(
       width: w,
       child: FocusableActionDetector(
@@ -295,6 +300,121 @@ String friendlyError(Object e) {
   return s;
 }
 
+/// Exactly what a row of cards needs: picture, gap, title and one line under it, list padding.
+double rowHeight(BuildContext context, {bool wide = false}) {
+  final cw = posterWidth(context);
+  final ts = MediaQuery.textScalerOf(context);
+  final pic = wide ? cw * 1.75 * 9 / 16 : cw * 1.5;
+  return pic + 8 + (ts.scale(13) + ts.scale(12)) * 1.45 + 20;
+}
+
+/// A titled row of cards that scrolls sideways: by swipe or drag, and with a mouse also by the
+/// arrows at its edges, which only show while there is more on that side.
+class SideRow extends StatefulWidget {
+  final String title;
+  final String? note; // a sentence under the title
+  final int? count;
+  final bool wide; // 16:9 cards
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  const SideRow({
+    super.key,
+    required this.title,
+    this.note,
+    this.count,
+    this.wide = false,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<SideRow> createState() => _SideRowState();
+}
+
+class _SideRowState extends State<SideRow> {
+  final _sc = ScrollController();
+  bool _hover = false;
+
+  @override
+  void dispose() {
+    _sc.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(int dir) {
+    final p = _sc.position;
+    _sc.animateTo(
+      (p.pixels + p.viewportDimension * 0.8 * dir).clamp(0.0, p.maxScrollExtent),
+      duration: Motion.reduced(context) ? const Duration(milliseconds: 1) : const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _arrow(int dir) => Positioned(
+        top: 10,
+        height: rowHeight(context, wide: widget.wide) - 60, // beside the pictures, not the titles
+        left: dir < 0 ? 6 : null,
+        right: dir > 0 ? 6 : null,
+        child: ListenableBuilder(
+          listenable: _sc,
+          builder: (_, __) {
+            final p = _sc.hasClients && _sc.position.hasContentDimensions ? _sc.position : null;
+            final more = p != null && (dir < 0 ? p.pixels > 1 : p.pixels < p.maxScrollExtent - 1);
+            if (!_hover || !more) return const SizedBox.shrink();
+            return Center(
+              child: IconButton.filled(
+                tooltip: dir < 0 ? 'Back' : 'More',
+                style: IconButton.styleFrom(backgroundColor: Colors.black87, foregroundColor: kText1),
+                onPressed: () => _scrollBy(dir),
+                icon: Icon(dir < 0 ? Icons.chevron_left : Icons.chevron_right),
+              ),
+            );
+          },
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter(context), 28, gutter(context), 4),
+            child: Text.rich(TextSpan(text: widget.title, style: T.section, children: [
+              if (widget.count != null)
+                TextSpan(text: '  ${widget.count}', style: T.caption.copyWith(fontSize: 14)),
+            ])),
+          ),
+          if (widget.note != null)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter(context)),
+              child: Text(widget.note!, style: const TextStyle(color: kText3, fontSize: 13)),
+            ),
+          if (widget.itemCount > 0 || widget.note == null) // room is kept while loading, not under an error
+          MouseRegion(
+            onEnter: (_) => setState(() => _hover = true),
+            onExit: (_) => setState(() => _hover = false),
+            child: SizedBox(
+              height: rowHeight(context, wide: widget.wide),
+              child: Stack(clipBehavior: Clip.none, children: [
+                ListView.separated(
+                  controller: _sc,
+                  // vertical room so the 1.03 focus scale and outline aren't clipped
+                  padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),
+                  clipBehavior: Clip.none,
+                  scrollDirection: Axis.horizontal,
+                  itemCount: widget.itemCount,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: widget.itemBuilder,
+                ),
+                _arrow(-1),
+                _arrow(1),
+              ]),
+            ),
+          ),
+        ],
+      );
+}
+
 class ItemRow extends StatefulWidget {
   final String title;
   final Future<List<Item>> Function() loader;
@@ -386,14 +506,6 @@ class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
         child: Text(widget.title, style: T.section),
       );
 
-  /// Exactly what a card needs: picture, gap, title and one line under it, list padding.
-  double _rowHeight(bool wide) {
-    final cw = posterWidth(context);
-    final ts = MediaQuery.textScalerOf(context);
-    final pic = wide ? cw * 1.75 * 9 / 16 : cw * 1.5;
-    return pic + 8 + (ts.scale(13) + ts.scale(12)) * 1.45 + 20;
-  }
-
   Widget _skeleton() {
     final cw = posterWidth(context) * (widget.wide ? 1.75 : 1);
     final ch = widget.wide ? cw * 9 / 16 : cw * 1.5;
@@ -402,7 +514,7 @@ class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
       children: [
         _title(),
         SizedBox(
-          height: _rowHeight(widget.wide),
+          height: rowHeight(context, wide: widget.wide),
           child: ListView.separated(
             physics: const NeverScrollableScrollPhysics(),
             scrollDirection: Axis.horizontal,
@@ -436,7 +548,7 @@ class _ItemRowState extends State<ItemRow> with AutomaticKeepAliveClientMixin {
         _title(),
         // no arrow buttons: drag or swipe the row (mouse drag works on desktop)
         SizedBox(
-          height: _rowHeight(allWide),
+          height: rowHeight(context, wide: allWide),
           child: ListView.separated(
             // vertical room so the 1.03 focus scale and outline aren't clipped
             padding: EdgeInsets.symmetric(horizontal: gutter(context), vertical: 10),

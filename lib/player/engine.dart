@@ -60,9 +60,42 @@ abstract class PlayEngine {
   Widget buildVideo(BuildContext context, {required BoxFit fit, required SubStyle style, double lift = 0});
 }
 
+/// Text subtitles that the app downloads and draws itself: all of ExoPlayer's, and for mpv those in
+/// a file next to the video.
+mixin CueSubtitles implements PlayEngine {
+  final ValueNotifier<String> _cueText = ValueNotifier('');
+  List<Cue>? _cues;
+  Duration _subDelay = Duration.zero;
+  Duration _lastPos = Duration.zero;
+
+  /// Fills a subtitle (its place in [subtitleChoices]), or clears it when null. Set by the player
+  /// screen, which knows where to download from.
+  Future<void> Function(int? ord)? subtitleLoader;
+
+  void setCues(List<Cue>? cues) {
+    _cues = cues;
+    _refreshCue();
+  }
+
+  void setSubtitleDelay(double seconds) {
+    _subDelay = Duration(milliseconds: (seconds * 1000).round());
+    _refreshCue();
+  }
+
+  void _refreshCue() {
+    final cues = _cues;
+    _cueText.value = (cues == null || cues.isEmpty) ? '' : cueAt(cues, _lastPos, _subDelay);
+  }
+
+  Widget _cueOverlay(SubStyle style, double lift) => ValueListenableBuilder<String>(
+        valueListenable: _cueText,
+        builder: (context, text, _) => subtitleOverlay(text, style, lift),
+      );
+}
+
 // ---------------------------------------------------------------------------- mpv
 
-class MpvEngine implements PlayEngine {
+class MpvEngine with CueSubtitles {
   MpvEngine({required int bufferBytes, required bool hardware}) {
     player = Player(
       configuration: PlayerConfiguration(bufferSize: bufferBytes, logLevel: MPVLogLevel.warn),
@@ -74,11 +107,21 @@ class MpvEngine implements PlayEngine {
     if (Platform.isWindows || Platform.isIOS) {
       _capSub = player.stream.videoParams.listen(_capToScreen);
     }
+    _posSub = player.stream.position.listen((p) {
+      _lastPos = p;
+      if (_cues != null) _refreshCue();
+    });
   }
 
   late final Player player;
   late final VideoController controller;
   StreamSubscription<VideoParams>? _capSub;
+  StreamSubscription<Duration>? _posSub;
+  String? _fileSub; // a subtitle from a file next to the video, see [fileSubId]
+
+  /// How such a subtitle is told apart from mpv's own numbers: its place in [subtitleChoices].
+  static String fileSubId(int ord) => 'file$ord';
+  static int? fileSubOrd(String id) => id.startsWith('file') ? int.tryParse(id.substring(4)) : null;
 
   /// media_kit renders into a texture as big as the video, so a 4K film on a 768p laptop has
   /// mpv tone-map and draw 8 million pixels a frame only for the screen to shrink them again.
@@ -135,7 +178,7 @@ class MpvEngine implements PlayEngine {
   @override
   String get audioId => player.state.track.audio.id;
   @override
-  String get subtitleId => player.state.track.subtitle.id;
+  String get subtitleId => _fileSub ?? player.state.track.subtitle.id;
   @override
   dynamic get mpv => player.platform;
 
@@ -143,8 +186,11 @@ class MpvEngine implements PlayEngine {
   bool get opensAtStart => false; // phones exist that ignore mpv's start option
   @override
   Future<void> open(String url,
-          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) =>
-      player.open(Media(url, httpHeaders: headers), play: false);
+          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) {
+    _fileSub = null;
+    setCues(null);
+    return player.open(Media(url, httpHeaders: headers), play: false);
+  }
   @override
   Future<void> play() => player.play();
   @override
@@ -160,10 +206,17 @@ class MpvEngine implements PlayEngine {
   @override
   Future<void> setAudioTrack(AudioTrack t) => player.setAudioTrack(t);
   @override
-  Future<void> setSubtitleTrack(SubtitleTrack t) => player.setSubtitleTrack(t);
+  Future<void> setSubtitleTrack(SubtitleTrack t) async {
+    final ord = fileSubOrd(t.id);
+    _fileSub = ord == null ? null : t.id;
+    setCues(null);
+    await player.setSubtitleTrack(ord == null ? t : SubtitleTrack.no());
+    if (ord != null) await subtitleLoader?.call(ord);
+  }
   @override
   Future<void> dispose() {
     _capSub?.cancel();
+    _posSub?.cancel();
     return player.dispose();
   }
 
@@ -189,6 +242,7 @@ class MpvEngine implements PlayEngine {
               style,
               lift),
         ),
+        _cueOverlay(style, lift),
         if (Platform.isWindows)
           StreamBuilder<bool>(
             stream: player.stream.playing,
@@ -344,7 +398,7 @@ String cueAt(List<Cue> cues, Duration t, Duration delay) {
 /// SurfaceView *behind* the Flutter UI, the way a native player app works: this widget only
 /// leaves a transparent hole for it and draws the subtitles. Unsupported sound formats (EAC3,
 /// AC3, DTS, TrueHD) are decoded by the FFmpeg audio extension, so the video stays in hardware.
-class ExoEngine implements PlayEngine {
+class ExoEngine with CueSubtitles {
   ExoEngine() {
     _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (e) => _error.add('$e'));
   }
@@ -382,10 +436,6 @@ class ExoEngine implements PlayEngine {
 
   /// Black until the first frame is on screen, then a transparent hole over the video.
   final ValueNotifier<bool> _shown = ValueNotifier(false);
-  final ValueNotifier<String> _cueText = ValueNotifier('');
-  List<Cue>? _cues;
-  Duration _subDelay = Duration.zero;
-  Duration _lastPos = Duration.zero;
   bool? _cover;
   Completer<void>? _opening; // done when the file is probed and its tracks are known
 
@@ -396,10 +446,6 @@ class ExoEngine implements PlayEngine {
   String videoDecoder = '', audioDecoder = '';
   int dropped = 0;
   int _w = 0, _h = 0;
-
-  /// Fills a subtitle track (position among the file's embedded text subtitles), or clears
-  /// it when null. Set by the player screen, which knows where to download from.
-  Future<void> Function(int? ord)? subtitleLoader;
 
   @override
   String get kind => 'exo';
@@ -496,21 +542,6 @@ class ExoEngine implements PlayEngine {
       audio: [AudioTrack.auto(), AudioTrack.no(), ...audio],
       subtitle: [SubtitleTrack.auto(), SubtitleTrack.no(), ...subtitles],
     ));
-  }
-
-  void setCues(List<Cue>? cues) {
-    _cues = cues;
-    _refreshCue();
-  }
-
-  void setSubtitleDelay(double seconds) {
-    _subDelay = Duration(milliseconds: (seconds * 1000).round());
-    _refreshCue();
-  }
-
-  void _refreshCue() {
-    final cues = _cues;
-    _cueText.value = (cues == null || cues.isEmpty) ? '' : cueAt(cues, _lastPos, _subDelay);
   }
 
   @override
@@ -634,10 +665,7 @@ class ExoEngine implements PlayEngine {
           valueListenable: _shown,
           builder: (_, shown, __) => shown ? const SizedBox.expand() : const ColoredBox(color: Colors.black),
         ),
-        ValueListenableBuilder<String>(
-          valueListenable: _cueText,
-          builder: (context, text, _) => subtitleOverlay(text, style, lift),
-        ),
+        _cueOverlay(style, lift),
       ],
     );
   }

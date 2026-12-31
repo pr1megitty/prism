@@ -22,12 +22,15 @@ class _FakeEngine implements PlayEngine {
   final _duration = StreamController<Duration>.broadcast();
   final _completed = StreamController<bool>.broadcast();
   final opened = <String>[];
+  final starts = <Duration>[];
   final seeks = <Duration>[];
+  @override
+  Duration get durationNow => const Duration(minutes: 90);
   final _position = StreamController<Duration>.broadcast();
   var pauses = 0;
 
   @override
-  String get kind => 'exo';
+  String kind = 'exo';
   @override
   Stream<bool> get playing => _playing.stream;
   @override
@@ -54,8 +57,10 @@ class _FakeEngine implements PlayEngine {
   bool get opensAtStart => true;
   @override
   Future<void> open(String url,
-          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) async =>
-      opened.add(Uri.parse(url).pathSegments[1]);
+          {Map<String, String> headers = const {}, Duration start = Duration.zero, int? bitrate}) async {
+    opened.add(Uri.parse(url).pathSegments[1]);
+    starts.add(start);
+  }
   @override
   Future<void> play() async {
     _duration.add(const Duration(minutes: 90));
@@ -95,6 +100,32 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 10));
   }
+
+  testWidgets('mpv: an end far too early is a lost connection, unless it comes again', (t) async {
+    final client = MockClient((r) async => http.Response('{"Items":[]}', 200));
+    await http.runWithClient(() async {
+      await open(t);
+      engine.kind = 'mpv';
+      Future<void> endsAt(Duration p) async {
+        engine._position.add(p);
+        await t.pump();
+        engine._completed.add(true);
+        for (var i = 0; i < 12; i++) {
+          await t.pump(const Duration(milliseconds: 500));
+        }
+      }
+
+      expect(engine.opened.length, 1);
+      await endsAt(const Duration(minutes: 10));
+      expect(engine.opened.length, 2);
+      expect(engine.starts.last, const Duration(minutes: 10));
+      await endsAt(const Duration(minutes: 10, seconds: 1));
+      expect(engine.opened.length, 2);
+      await endsAt(const Duration(minutes: 89, seconds: 50));
+      expect(engine.opened.length, 2);
+      await close(t);
+    }, () => client);
+  });
 
   testWidgets('buttons answer to the tap itself, without a double-tap wait', (t) async {
     await open(t);

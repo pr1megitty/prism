@@ -10,6 +10,7 @@ import '../subtitles/sub_style.dart';
 import '../theme.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/seg.dart';
+import 'engine.dart';
 import 'labels.dart';
 
 /// Rounded dark card that pops out under the player's top buttons.
@@ -198,9 +199,8 @@ class _TracksPanelState extends State<TracksPanel> {
         ));
       }
     } else {
-      // mpv only sees subtitles inside the file, in the same order the server lists them.
-      final streams =
-          widget.streams.where((s) => s.type == 'Subtitle' && !s.isExternal).toList();
+      // the tracks come in this order too; a file next to the video carries its place in its id
+      final streams = subtitleChoices(widget.streams);
       var i = 0;
       for (final t in widget.tracks.subtitle) {
         if (t.id == 'auto') continue;
@@ -216,7 +216,7 @@ class _TracksPanelState extends State<TracksPanel> {
           ));
           continue;
         }
-        final ord = i;
+        final ord = MpvEngine.fileSubOrd(t.id) ?? i;
         final s = ord < streams.length ? streams[ord] : null;
         i++;
         out.add((
