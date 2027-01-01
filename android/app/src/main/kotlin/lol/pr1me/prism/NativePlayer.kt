@@ -167,7 +167,7 @@ class NativePlayer(private val activity: Activity, messenger: BinaryMessenger) :
 
         val p = ExoPlayer.Builder(activity, renderers)
             .setLoadControl(load)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http, PrismExtractors()))
             .setHandleAudioBecomingNoisy(true)
             .build()
         p.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS

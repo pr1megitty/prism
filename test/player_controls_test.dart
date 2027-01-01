@@ -76,7 +76,15 @@ class _FakeEngine implements PlayEngine {
   Widget buildVideo(BuildContext c, {required BoxFit fit, required SubStyle style, double lift = 0}) =>
       const ColoredBox(color: Colors.black);
   @override
+  final _FakeMpv mpv = _FakeMpv();
+  @override
   dynamic noSuchMethod(Invocation i) => i.isMethod ? Future<void>.value() : null;
+}
+
+class _FakeMpv {
+  final sets = <String>[];
+  Future<String> getProperty(String k) async => k == 'vid' ? 'no' : '';
+  Future<void> setProperty(String k, String v) async => sets.add('$k=$v');
 }
 
 void main() {
@@ -123,6 +131,33 @@ void main() {
       expect(engine.opened.length, 2);
       await endsAt(const Duration(minutes: 89, seconds: 50));
       expect(engine.opened.length, 2);
+      await close(t);
+    }, () => client);
+  });
+
+  testWidgets('mpv: a dropped picture is chosen again, then once without the hardware, then left', (t) async {
+    final client = MockClient((r) async => http.Response(
+        r.url.path.endsWith('/Items/i')
+            ? '{"Id":"i","Name":"Film","Type":"Movie","MediaStreams":[{"Type":"Video","Index":0}]}'
+            : '{"Items":[]}',
+        200));
+    await http.runWithClient(() async {
+      await open(t);
+      engine.kind = 'mpv';
+      Future<void> wait() async {
+        for (var i = 0; i < 20; i++) {
+          // the quiet time after opening is measured with the real clock
+          await t.runAsync(() => Future.delayed(const Duration(milliseconds: 500)));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+      }
+
+      await wait();
+      expect(engine.mpv.sets, ['vid=auto']);
+      await wait();
+      expect(engine.mpv.sets, ['vid=auto', 'hwdec=no', 'vid=auto']);
+      await wait();
+      expect(engine.mpv.sets.length, 3);
       await close(t);
     }, () => client);
   });

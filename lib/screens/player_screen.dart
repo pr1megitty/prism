@@ -135,10 +135,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   String _clean(String s) => s.replaceAll(RegExp(r'ApiKey=[^&\s"]+'), 'ApiKey=***');
 
+  static final _videoTrouble = RegExp(r'^(error|fatal) (vd|vo|vf|ffmpeg/video|libmpv_render|cplayer)\b');
+  String _videoError = '';
+  int _pictureTries = 0; // for this file, see [_lostPicture]
+
   void _note(String m) {
     final c = _clean(m);
     debugPrint('[prism] $c');
     lastMsg = c;
+    // kept apart: the sound's harmless messages would push it off the diagnostics
+    if (_videoTrouble.hasMatch(c)) _videoError = c;
     if (mounted && showDiag) setState(() {});
   }
 
@@ -845,6 +851,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     // 4. Open paused, jump to where you left off, then play.
     // (Doing the jump ourselves works on phones that ignore the player's own "start" option.)
     _userSeeked = false;
+    _pictureTries = 0;
+    _videoError = '';
     _quiet(8);
     try {
       await e.open(
@@ -1467,9 +1475,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Future<void> _freezeCheck() async {
     if (!mounted || !playing || buffering || _eng?.kind != 'mpv' || _cast.active) return;
     if (DateTime.now().isBefore(_quietUntil)) return;
-    if (vw == 0 || vh == 0 || _rate != 1.0 || _boost) return;
     try {
       final p = _eng!.mpv as dynamic;
+      if ('${await p.getProperty('vid')}' == 'no') return await _lostPicture(p);
+      if (vw == 0 || vh == 0 || _rate != 1.0 || _boost) return;
       final raw = await p.getProperty('estimated-vf-fps');
       final fps = double.tryParse('$raw');
       if (fps == null) return;
@@ -1483,6 +1492,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _freezeHits = 0;
       }
     } catch (_) {}
+  }
+
+  /// mpv drops the video track when the decoder or the drawing could not start, and carries on with
+  /// the sound alone on a black screen. Choose the track again, the second time without the hardware.
+  Future<void> _lostPicture(dynamic p) async {
+    if (_pictureTries >= 2 || !(_full ?? _item).streams.any((s) => s.type == 'Video')) return;
+    _pictureTries++;
+    _note('no picture, try $_pictureTries');
+    if (_pictureTries == 2) await _prop(p, 'hwdec', 'no');
+    await _prop(p, 'vid', 'auto');
+    _quiet(5);
   }
 
   /// Step 1: flush the decoder by seeking to where we are. If it freezes again soon after,
@@ -1543,7 +1563,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final dropDec = await p.getProperty('decoder-frame-drop-count');
       if (mounted) {
         setState(() => decode =
-            'engine=mpv  hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec\nseek preview: $_previewKind');
+            'engine=mpv  hwdec=$hw  video=$vf  audio=$ac  fps=$fps  dropped=$dropVo/$dropDec\nseek preview: $_previewKind'
+            '${_videoError.isEmpty ? '' : '\nvideo problem: $_videoError'}${_pictureTries == 0 ? '' : '\npicture restarted: $_pictureTries'}');
       }
       debugPrint('[prism] decode: hwdec=$hw video=$vf audio=$ac fps=$fps dropped=$dropVo/$dropDec');
     } catch (_) {}
